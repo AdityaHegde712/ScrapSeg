@@ -1,0 +1,6 @@
+scratch/
+docs/material_recovery_proposal.md
+docs/RFC-003-Material-Recovery-and-Scrap-Inspection.md
+
+# Data
+data/**/*.zip*
