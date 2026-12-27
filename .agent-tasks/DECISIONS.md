@@ -140,3 +140,35 @@ Accepted
 ## Discarded Alternatives
 - **Standard 3-tier Full Mode (`main` + `dev` + feature)**: Rejected as unnecessary overhead for this team size.
 - **Quick Mode (direct commits to `main`)**: Rejected because two contributors need PR-based integration.
+
+---
+
+# ADR-006: Engineering-First Scope & Honest Compute Scarcity
+
+## Status
+Accepted
+
+## Context
+- `RISKS.md` found that 640 px `YOLO26n-seg` at 20 fps leaves 15–50× GPU headroom on an RTX 5060 Laptop.
+- With ample headroom, bounded queues, backpressure, and admission policies rarely trigger.
+- Novel algorithmic claims are fragile on `a3`'s 16 distinct test copper pieces.
+
+## Decision
+- Position ScrapSeg as a rigorous **end-to-end systems and CV engineering demonstrator**, not a novel ML paper.
+- Run a **Week-1 full-path headroom spike** (CPU decode → resize → inference → postprocess) in Phase 1.
+- Create honest compute scarcity using **native-resolution tiling** (`3680×2160` tiles/sec budget) and/or **100 fps raw replay**, plus **copy-paste dense scenes** from `a3` masks.
+- Run two decoupled async tracks (**Track A: Perception & Runtime**, **Track B: Systems & Evaluation**) syncing via PRs into `main`.
+
+## Consequences
+
+### Positive
+- Exercises real backpressure, dropping, admission, and deadline scheduling without artificial sleep delays.
+- Keeps both contributors unblocked via mock interfaces and clear merge gates.
+
+### Negative & Trade-Offs
+- No novelty claim against Albireo, Chameleon, or VARS is pursued in Phases 1–4.
+- Simulated multi-sensor (XRF) and human-check stations remain deferred to vNext.
+
+## Discarded Alternatives
+- **Artificial sleep delays as primary scarcity**: Rejected because it hides real CPU decode and tiling bottlenecks.
+- **Simulated XRF / human-in-the-loop stations in v1**: Rejected to keep v1 focused on real, measurable runtime mechanics.
