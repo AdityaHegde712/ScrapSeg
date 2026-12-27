@@ -1,6 +1,7 @@
 # Execution Blueprint: ScrapSeg (Real-Time Vision & Targeting System)
 
-> **Status:** Draft v0.2 (updated with verified `a3`/`a4` audit results) for re-review. Merges RFC 001 (`material_recovery_proposal.md`) and RFC 003 (`RFC-003-Material-Recovery-and-Scrap-Inspection.md`).
+> **Status:** Draft v0.3 (integrates `RISKS.md`, engineering-focused mitigations, and parallel async tracks). Merges RFC 001 (`material_recovery_proposal.md`) and RFC 003 (`RFC-003-Material-Recovery-and-Scrap-Inspection.md`).
+> **Goal:** Build an impressive, reproducible end-to-end systems and CV engineering demonstrator (not a novel research-paper claim).
 > **Verified Data Reality:** `a3` masks are visually accurate, gap-free, and contain zero malformed rows. Row indices are **not** persistent object IDs. `a4` is strictly **unlabeled**.
 
 ## 1. Project Goal & Research Question
@@ -37,11 +38,15 @@ Audited with [audit_and_render_steelds.py](file:///C:/Users/hifia/Projects/Scrap
 | `a4/val` | 549 | — | — | — | 0 | — | — | — |
 | `a4/test` | 555 | — | — | — | 0 | — | — | — |
 
-**Key Data Insights:**
-- `a3` has 0 malformed rows, 0 empty label files, 0 orphan labels, and 0 frame gaps across all splits.
-- Class `0` (background) never appears in `a3` label files; only `1` (`steel`) and `2` (`copper`) exist.
-- Row order swaps between consecutive frames (`a3_train1_00001.txt` vs. `00002.txt`), confirming no persistent object IDs exist.
-- `a4` contains no `labels/` directory in any split, matching `data/steelds/readme.md` (unlabeled).
+### 2.2 Known Risks & Engineering Mitigations (from [RISKS.md](RISKS.md))
+| Risk | Rating (Eng. Goal) | Mitigation Integrated into Plan |
+|---|---|---|
+| **Compute not scarce** (640 px @ 20 fps likely leaves 15–50× headroom) | **High** | Move full-path latency profiling to **Phase 1**. Add **native-resolution tiling** (3680×2160 in 640 px tiles) and/or **100 fps raw video** replay so bounded queues, drops, and admission actually fire. |
+| **`a3` too easy / sparse** (copper mask mAP50 = 94.76) | **Medium** | Generate **copy-paste dense scenes** from `a3` masks for contention/clutter stress tests, plus qualitative `a4` dense replay. |
+| **Thin research novelty** (close to Albireo / Chameleon / VARS) | **Low (Not a blocker)** | Scope targets an **end-to-end systems engineering project**, not a novel algorithm paper. Keep focus on measurable real-time engineering. |
+| **Small `a3/test` pool** (16 distinct copper pieces) | **Low (Reporting)** | Report raw counts and per-run deltas; cross-fit `val`/`test` (32 pieces) and use dense synthetic scenes for load stress. |
+
+**Timing warning:** On CPU, decoding and resizing `3680×2160` JPEG frames may dominate `YOLO26n-seg` GPU time. Phase 1 profiles the **entire** path (decode → resize → inference → postprocess).
 
 ## 3. Architecture & Module Boundaries
 ```mermaid
@@ -82,54 +87,66 @@ flowchart TD
   - Prefer Python stdlib (`pathlib`, `dataclasses`, `json`, `typing`, `subprocess`) before adding third-party packages.
   - On Windows, run blocking subprocesses via `subprocess.run` inside `asyncio.to_thread` (never `asyncio.create_subprocess_exec`).
 
-## 5. Phased Execution Blueprint
+## 5. Parallel Execution Tracks & Async PR Workflow
+Work runs in two decoupled tracks that sync only at merged PR contracts on `main`. Each task uses its own feature branch off `main` (`feat/<scope>`), rebased onto `origin/main` before PR.
 
-### Phase 1: Environment & Scoring Prototype (Days 1–3)
+| Track | Owner Role | Owns | Feature Branch Examples | Sync Contract |
+|---|---|---|---|---|
+| **Track A** | **Perception & Runtime** | Model training, full-path profiling, tiled inference, `Compute Admission` gate, calibration, box-vs-mask ablation | `feat/headroom-spike`, `feat/yolo-baseline`, `feat/admission-gate`, `feat/tiled-inference` | Emits `InstanceObservation` & `ResourceSnapshot`; consumes `Frame` & `EvidenceRequest` |
+| **Track B** | **Systems & Evaluation** | Contracts, replay clock, mock backend, `a3` adapter, crossing ledger, copy-paste density generator, simulator, `Evidence Policy`, Pareto plots | `feat/contracts-sim`, `feat/steelds-adapter`, `feat/evidence-policy`, `feat/eval-harness` | Emits `Frame`, `EvidenceRequest`, `SortTarget`; consumes `InstanceObservation` & `Admission` |
+
+**Rule:** Never block Track B on trained weights. Track B develops and passes all tests against `src/scrapseg/mock.py` until Track A merges a frozen checkpoint PR to `main`.
+
+## 6. Phased Execution Blueprint
+
+### Phase 1: Environment, Headroom Spike & Scoring Prototype (Days 1–5)
 - [x] `[Shared]` Verify `a3`/`a4` archives and visually confirm mask accuracy via [audit_and_render_steelds.py](file:///C:/Users/hifia/Projects/ScrapSeg/scripts/audit_and_render_steelds.py) and `scratch/a3_train_overlay.mp4`.
-- [ ] `[Shared]` Define core dataclass contracts in `src/scrapseg/contracts.py` and configuration loader using `pathlib.Path`.
-- [ ] `[Systems]` Implement deterministic replay clock and mock inference backend (`src/scrapseg/replay/`, `src/scrapseg/mock.py`).
-- [ ] `[Systems]` Build minimal discrete-event crossing scorer and independent `CrossingTruth` ledger (`src/scrapseg/sim/`).
-- [ ] `[Systems]` Write and pass the 5 frozen sanity tests (RFC 003 §7.2 & §13.7):
+- [ ] `[Shared]` Define core dataclass contracts in `src/scrapseg/contracts.py` and config loader using `pathlib.Path` (**Merge Gate #1** — unblocks both tracks).
+- [ ] `[Perception — Track A]` **Week-1 Full-Path Headroom Spike:** Time CPU decode (`3680×2160`) → resize → `YOLO26n-seg` (640 px AND native-res tiles) → postprocess on the RTX 5060 Laptop. Pick the honest scarcity regime (tiles/sec budget or 100 fps raw replay).
+- [ ] `[Systems — Track B]` Implement deterministic replay clock and mock inference backend (`src/scrapseg/replay/`, `src/scrapseg/mock.py`).
+- [ ] `[Systems — Track B]` Build minimal discrete-event crossing scorer and independent `CrossingTruth` ledger (`src/scrapseg/sim/`).
+- [ ] `[Systems — Track B]` Write and pass the 5 frozen sanity tests (RFC 003 §7.2 & §13.7):
   1. Isolated copper diverted on time → 1 recovery.
   2. Delayed perfect prediction → 1 miss.
   3. Steel inside pulse footprint → purity drops.
   4. Split track → piece still counted once.
   5. Identical seed replay → identical event sequence.
-- **Exit Criteria:** `pytest tests/test_sim_sanity.py` passes with 100% assertions green.
+- **Exit Criteria:** `pytest tests/test_sim_sanity.py` passes 100%; full-path latency profile recorded; Merge Gate #1 PR merged to `main`.
 
 ### Phase 2: Perception Baseline & Architecture A (Weeks 1–2)
-- [ ] `[Systems]` Build SteelDS `a3` adapter (`src/scrapseg/data/steelds_adapter.py`):
+- [ ] `[Systems — Track B]` Build SteelDS `a3` adapter (`src/scrapseg/data/steelds_adapter.py`):
   - Include **only** paired, labeled `a3` samples for training (never `a4`).
   - Discard any image without a matching label file **and** any label file without a matching image file; log all discarded paths in the manifest.
   - Remap classes `1 → 0 (steel)` and `2 → 1 (copper)`.
   - Clip all polygon coordinates to `[0.0, 1.0]` (handles the 69 out-of-bounds rows in `train`/`val`).
   - Emit a versioned manifest preserving sequence IDs (`a3_train1..5`, `a3_val`, `a3_test`) and discard counts.
-- [ ] `[Systems]` Build independent offline crossing ledger for `a3/val` and `a3/test` using motion-assisted mask linking + manual review (never score against the runtime tracker's own IDs).
-- [ ] `[Perception]` Run small overfit sanity check, then fine-tune pretrained `YOLO26n-seg` on `a3/train` on the RTX 5060 Laptop GPU; log VRAM and wall-clock latency.
+- [ ] `[Systems — Track B]` Build independent offline crossing ledger for `a3/val` and `a3/test` using motion-assisted mask linking + manual review (never score against the runtime tracker's own IDs).
+- [ ] `[Perception — Track A]` Run small overfit sanity check, then fine-tune pretrained `YOLO26n-seg` on `a3/train` on the RTX 5060 Laptop GPU; log VRAM, per-track confidence, and wall-clock latency.
+- [ ] `[Perception — Track A]` Freeze model checkpoint and thresholds before scheduling experiments (**Merge Gate #2**).
 - [ ] `[Shared]` Integrate real timed predictions into Architecture A: replay → bounded queue → inference worker → motion+IoU tracker → material policy → fixed EDF dispatch → watch-only event log.
-- [ ] `[Perception]` Freeze model checkpoint and thresholds before scheduling experiments.
 - **Exit Criteria:** End-to-end Architecture A replays one verified `a3/val` clip and assigns every crossing in the ledger a single outcome (hit, miss, abstain, or collateral).
 
-### Phase 3: Architecture B — Evidence Policy & Compute Admission (Weeks 3–5)
-- [ ] `[Perception]` Run development headroom diagnostic: compare earliest feasible decision vs. best feasible later observation (separate class vs. geometry gains).
-- [ ] `[Perception]` Implement `ResourceSnapshot` profiling and compute admission gate (`src/scrapseg/runtime/admission.py`).
-- [ ] `[Systems]` Implement 4 comparable refresh policies behind one interface (`src/scrapseg/policy/`):
+### Phase 3: Architecture B — Real Scarcity, Evidence Policy & Admission (Weeks 3–5)
+- [ ] `[Perception — Track A]` Implement `ResourceSnapshot` profiling and `Compute Admission` gate (`src/scrapseg/runtime/admission.py`) using measured service-time quantiles from the Phase 1 spike.
+- [ ] `[Perception — Track A]` Add **native-resolution tile inference** worker mode (crop/tile `3680×2160` regions under a tiles/sec budget) for thin wire and small copper.
+- [ ] `[Systems — Track B]` Build **copy-paste dense scene generator** from `a3` masks to test crowding and occlusion under controlled arrival rates (plus qualitative `a4` replay).
+- [ ] `[Systems — Track B]` Implement 4 comparable refresh policies behind one interface (`src/scrapseg/policy/`):
   1. Every-frame (bounded FIFO, then latest-frame-wins).
   2. Tuned fixed stride with belt motion propagation.
   3. Uncertainty trigger + slack check + periodic discovery guard.
   4. Scene-aware expected-benefit policy (with and without blocking opportunity cost via paired branch replays).
-- [ ] `[Shared]` Run controlled workload sweeps on the RTX 5060 host (nominal, near-saturation, overloaded, burst, stall).
-- **Exit Criteria:** Reproducible CSV/JSON traces and recovery-vs-compute Pareto plots generated for all 4 policies on development runs.
+- [ ] `[Shared]` Run controlled workload sweeps on the RTX 5060 host (nominal, near-saturation, overloaded, burst, stall) across both sparse `a3` and dense synthetic streams.
+- **Exit Criteria:** Reproducible CSV/JSON traces and recovery-vs-compute Pareto plots generated for all 4 policies under genuine compute scarcity (**Merge Gate #3**).
 
 ### Phase 4: Held-Out Evaluation, Demo & Closure (Weeks 6–8)
-- [ ] `[Shared]` Freeze configs, compute budgets, purity floor, and seeds. Note: `a4` is unlabeled and excluded from labeled test metrics; audit `a3` train/val/test sequences for any leakage.
-- [ ] `[Shared]` Run final paired held-out evaluation; report raw crossing counts and distinct-piece counts (respecting `a3` test's 16 distinct copper pieces).
-- [ ] `[Systems]` Report single first-failure attribution per missed target (discovery, association, classification/abstain, latency, actuator conflict, targeting error).
-- [ ] `[Perception]` Compare box-center vs. interior-mask targeting on identical predictions.
+- [ ] `[Shared]` Freeze configs, compute budgets, purity floor, and seeds. Audit `a3` train/val/test sequences for leakage (`a4` excluded from labeled test metrics).
+- [ ] `[Shared]` Run final paired held-out evaluation; report raw crossing counts, distinct-piece counts (`a3/val` + `a3/test` cross-fit = 32 copper pieces), and mass-weighted recovery note where supported.
+- [ ] `[Systems — Track B]` Report single first-failure attribution per missed target (discovery, association, classification/abstain, latency, actuator conflict, targeting error).
+- [ ] `[Perception — Track A]` Compare box-center vs. interior-mask targeting on identical predictions.
 - [ ] `[Shared]` Build side-by-side paired replay demo (uncertainty trigger vs. scene-aware policy) and finalize benchmark report with explicit limitations.
 - **Exit Criteria:** Reproducible benchmark report and demo run from a single documented command; all results traceable to git commit, checkpoint hash, and config.
 
-## 6. vNext Proposed Additions (Deferred Scope)
+## 7. vNext Proposed Additions (Deferred Scope)
 Keep these outside Phases 1–4 until baseline failure analysis justifies them:
 - [ ] **Mixed-waste datasets** (from RFC 001): ZeroWaste, TACO, SortWaste, WS² adapters and taxonomy expansion.
 - [ ] **Inference runtime optimization** (from RFC 001): ONNX Runtime, TensorRT, FP16/INT8 quantization, CUDA stream overlap.

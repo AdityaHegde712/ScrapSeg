@@ -4,3 +4,6 @@ docs/RFC-003-Material-Recovery-and-Scrap-Inspection.md
 
 # Data
 data/**/*.zip*
+
+# macOS
+.DS_Store
