@@ -1,0 +1,25 @@
+{
+  "frame_wh": [
+    3840,
+    2160
+  ],
+  "sampled_frames": 300,
+  "classes": {
+    "steel": {
+      "instances": 7296,
+      "box_center_outside_mask": 597,
+      "box_center_miss_rate_pct": 8.18,
+      "offset_p50_px": 31.51,
+      "offset_p95_px": 162.5,
+      "offset_max_px": 397.16
+    },
+    "copper": {
+      "instances": 1506,
+      "box_center_outside_mask": 9,
+      "box_center_miss_rate_pct": 0.6,
+      "offset_p50_px": 26.51,
+      "offset_p95_px": 92.61,
+      "offset_max_px": 172.53
+    }
+  }
+}
