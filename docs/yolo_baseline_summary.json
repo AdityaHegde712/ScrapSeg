@@ -1,0 +1,32 @@
+{
+  "mode": "full",
+  "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
+  "torch_version": "2.12.1+cu130",
+  "model_init": "yolo26n-seg.pt",
+  "hyperparameters": {
+    "epochs": 10,
+    "imgsz": 640,
+    "batch": 16,
+    "optimizer": "MuSGD",
+    "lr0": 0.001,
+    "cos_lr": true,
+    "amp": true,
+    "seed": 42,
+    "patience": 10
+  },
+  "elapsed_s": 2079.9,
+  "peak_vram_mb": 4677.3,
+  "best_checkpoint": "runs/segment/yolo26n_seg_a3_baseline/weights/best.pt",
+  "best_checkpoint_sha256": "89aabc01eab3eb304a7350906145636f7ba90133452bb71c874a9e05589a7382",
+  "metrics": {
+    "metrics/precision(B)": 0.92511,
+    "metrics/recall(B)": 0.90498,
+    "metrics/mAP50(B)": 0.96576,
+    "metrics/mAP50-95(B)": 0.89656,
+    "metrics/precision(M)": 0.92467,
+    "metrics/recall(M)": 0.89887,
+    "metrics/mAP50(M)": 0.96172,
+    "metrics/mAP50-95(M)": 0.78404,
+    "fitness": 1.6806
+  }
+}
