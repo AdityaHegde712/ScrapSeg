@@ -7,3 +7,14 @@ data/**/*.zip*
 
 # macOS
 .DS_Store
+
+# Datasets, training runs, weights, and caches
+data/steelds/
+data/processed/
+runs/
+*.pt
+*.onnx
+*.engine
+__pycache__/
+.pytest_cache/
+*.pyc
