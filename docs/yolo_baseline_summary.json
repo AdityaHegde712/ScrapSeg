@@ -28,5 +28,43 @@
     "metrics/mAP50(M)": 0.96172,
     "metrics/mAP50-95(M)": 0.78404,
     "fitness": 1.6806
-  }
+  },
+  "command": "python -u scripts/train_yolo_baseline.py --epochs 10 --batch 16 --workers 4 --lr0 0.001 --optimizer MuSGD",
+  "train_commit": "9fb7d77",
+  "recommended_frozen_checkpoint": "runs/segment/yolo26n_seg_a3_baseline/weights/last.pt",
+  "last_checkpoint": "runs/segment/yolo26n_seg_a3_baseline/weights/last.pt",
+  "last_checkpoint_sha256": "7ee06cfdc39179402e201129371a5fa67e0fa52c0d5627c2630d8f0f9d7850b2",
+  "best_checkpoint_epoch": 9,
+  "last_checkpoint_epoch": 10,
+  "last_checkpoint_val_metrics": {
+    "metrics/precision(B)": 0.91854,
+    "metrics/recall(B)": 0.90615,
+    "metrics/mAP50(B)": 0.96429,
+    "metrics/mAP50-95(B)": 0.89565,
+    "metrics/precision(M)": 0.91652,
+    "metrics/recall(M)": 0.90047,
+    "metrics/mAP50(M)": 0.95948,
+    "metrics/mAP50-95(M)": 0.78162
+  },
+  "best_checkpoint_per_class_val": {
+    "steel": {
+      "instances": 36563,
+      "box_p": 0.969,
+      "box_r": 0.906,
+      "box_map50": 0.981,
+      "box_map50_95": 0.929,
+      "mask_map50": 0.975,
+      "mask_map50_95": 0.791
+    },
+    "copper": {
+      "instances": 7535,
+      "box_p": 0.881,
+      "box_r": 0.904,
+      "box_map50": 0.951,
+      "box_map50_95": 0.864,
+      "mask_map50": 0.948,
+      "mask_map50_95": 0.777
+    }
+  },
+  "timing_note": "2.4 ms reported by Ultralytics val() is batched; use single-image predict() profile for scheduling until the 1000-sample rerun completes."
 }

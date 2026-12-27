@@ -34,7 +34,7 @@ def test_frame_is_immutable() -> None:
         frame_id=10,
         capture_time_ns=500_000_000,
         image_ref="a3_val_00010.jpg",
-        width=3680,
+        width=3840,
         height=2160,
     )
     with pytest.raises(FrozenInstanceError):
@@ -74,6 +74,24 @@ def test_evidence_request_and_admission_roundtrip() -> None:
     )
     assert admission.accepted is True
     assert admission.slack_ns == 37_000_000
+
+
+def test_crossing_truth_supports_piece_id_and_span() -> None:
+    from scrapseg.contracts import CrossingTruth
+
+    truth: CrossingTruth = CrossingTruth(
+        event_id="e1",
+        run_id="a3_val",
+        class_name="copper",
+        crossing_ns=500_000_000,
+        lane_extent_px=(120.0, 260.0),
+        piece_id="cu_04",
+        enter_ns=480_000_000,
+        exit_ns=520_000_000,
+    )
+    assert truth.piece_id == "cu_04"
+    assert truth.enter_ns == 480_000_000
+    assert truth.exit_ns == 520_000_000
 
 
 def test_instance_observation_defaults() -> None:

@@ -31,7 +31,9 @@ class RuntimeConfig:
     tile_size: int = 640
     tile_overlap_px: int = 64
     queue_capacity: int = 1
-    target_fps: float = 20.0
+    target_fps: float = 100.0
+    # Inferred from ~14.8 px/frame at 0.026 cm/px (~0.385 m/s vs 0.4-0.5 m/s spec).
+    frame_interval_ns: int = 10_000_000
     actuation_lead_ms: float = 40.0
     service_quantile: str = "p95"
     seed: int = 42

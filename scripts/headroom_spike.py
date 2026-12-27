@@ -13,12 +13,19 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 import time
 
 import cv2
 import numpy as np
 import torch
 from ultralytics import YOLO
+
+SRC_DIR: Path = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from scrapseg.runtime.tiler import extract_tiles
 
 
 REPO_ROOT: Path = Path(__file__).resolve().parent.parent
@@ -76,9 +83,14 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args: argparse.Namespace = parser.parse_args()
 
-    image_paths: list[Path] = sorted(args.images_dir.glob("*.jpg"))[: args.frames + args.warmup]
-    if len(image_paths) < args.warmup + 1:
+    all_paths: list[Path] = sorted(args.images_dir.glob("*.jpg"))
+    total_needed: int = args.frames + args.warmup
+    if len(all_paths) < args.warmup + 1:
         raise FileNotFoundError(f"Not enough images in {args.images_dir}")
+
+    # Sample evenly across the split to avoid empty belt start frames.
+    indices: np.ndarray = np.linspace(0, len(all_paths) - 1, min(total_needed, len(all_paths)), dtype=int)
+    image_paths: list[Path] = [all_paths[int(i)] for i in indices]
 
     device: str = "0" if torch.cuda.is_available() else "cpu"
     device_name: str = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
@@ -104,16 +116,18 @@ def main() -> int:
         resized: np.ndarray = cv2.resize(frame, (640, 640), interpolation=cv2.INTER_LINEAR)
         t2: int = time.perf_counter_ns()
 
+    # Preserve aspect ratio to match Ultralytics training/validation input.
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         t3: int = time.perf_counter_ns()
-        _ = model.predict(resized, imgsz=640, device=device, verbose=False, half=True)
+        _ = model.predict(frame, imgsz=640, device=device, verbose=False, half=True)
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         t4: int = time.perf_counter_ns()
 
         t5: int = time.perf_counter_ns()
-        tiles: list[np.ndarray] = extract_tiles(frame, tile_size=640, overlap_px=64)
+        tiles_with_specs = extract_tiles(frame, tile_size=640, overlap_px=64)
+        tiles: list[np.ndarray] = [crop for _, crop in tiles_with_specs]
         t6: int = time.perf_counter_ns()
 
         if torch.cuda.is_available():
@@ -145,6 +159,12 @@ def main() -> int:
     )
 
     profile: dict[str, object] = {
+        "args": {
+            "frames": args.frames,
+            "warmup": args.warmup,
+            "tile_batch": args.tile_batch,
+            "model": args.model,
+        },
         "device": device_name,
         "torch_version": torch.__version__,
         "model": args.model,
