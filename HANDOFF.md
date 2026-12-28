@@ -54,13 +54,13 @@
 
 ## Verification evidence
 
-| Check | Command or manual procedure | Result | Evidence level |
-| --- | --- | --- | --- |
-| Git branch, status, and log | `git status -sb; git branch -vv; git log -n 10 --oneline --decorate; git worktree list` | On `fix/pr-review-followups` (`29ce215`), synced with origin; only `M .agent-tasks/PLAN.md` dirty | Workspace-confirmed |
-| PR #8 state and reviews | `gh pr view 8 --json number,title,state,isDraft,baseRefName,headRefName,headRefOid,url,statusCheckRollup,mergeable,reviewDecision,body` and `reviews,comments` | `OPEN`, `MERGEABLE`, `headRefOid: 29ce215...`, empty `statusCheckRollup`/`reviewDecision`; `hjain3004` commented "Good to merge from me" | Workspace-confirmed |
-| Test suite | `pytest -v tests/` | `22 passed in 0.81s` | Workspace-confirmed |
-| Uncommitted diff | `git diff .agent-tasks/PLAN.md` | Only checkbox/status updates for PRs #3–#8 | Workspace-confirmed |
-| Baseline checkpoints | `Test-Path runs/segment/yolo26n_seg_a3_baseline/weights/last.pt` and `best.pt` | Both `True` | Workspace-confirmed |
+| Check                       | Command or manual procedure                                                                                                                                    | Result                                                                                                                                   | Evidence level      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Git branch, status, and log | `git status -sb; git branch -vv; git log -n 10 --oneline --decorate; git worktree list`                                                                        | On `fix/pr-review-followups` (`29ce215`), synced with origin; only `M .agent-tasks/PLAN.md` dirty                                        | Workspace-confirmed |
+| PR #8 state and reviews     | `gh pr view 8 --json number,title,state,isDraft,baseRefName,headRefName,headRefOid,url,statusCheckRollup,mergeable,reviewDecision,body` and `reviews,comments` | `OPEN`, `MERGEABLE`, `headRefOid: 29ce215...`, empty `statusCheckRollup`/`reviewDecision`; `hjain3004` commented "Good to merge from me" | Workspace-confirmed |
+| Test suite                  | `pytest -v tests/`                                                                                                                                             | `22 passed in 0.81s`                                                                                                                     | Workspace-confirmed |
+| Uncommitted diff            | `git diff .agent-tasks/PLAN.md`                                                                                                                                | Only checkbox/status updates for PRs #3–#8                                                                                               | Workspace-confirmed |
+| Baseline checkpoints        | `Test-Path runs/segment/yolo26n_seg_a3_baseline/weights/last.pt` and `best.pt`                                                                                 | Both `True`                                                                                                                              | Workspace-confirmed |
 
 ## Relevant files and durable state
 
