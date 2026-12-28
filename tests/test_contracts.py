@@ -43,10 +43,12 @@ def test_frame_is_immutable() -> None:
 
 def test_evidence_request_and_admission_roundtrip() -> None:
     req: EvidenceRequest = EvidenceRequest(
+        stream_id="a3_val",
         request_id="req-001",
         scope="tile",
         track_ids=(1, 2),
         kind="recheck_tile",
+        job_kind="tile_1",
         reason="emerging_small_copper",
         expected_gain=0.28,
         estimated_cost_ns=8_000_000,
@@ -96,6 +98,7 @@ def test_crossing_truth_supports_piece_id_and_span() -> None:
 
 def test_instance_observation_defaults() -> None:
     obs: InstanceObservation = InstanceObservation(
+        stream_id="a3_val",
         frame_id=1,
         class_id=1,
         class_name="copper",
@@ -104,6 +107,22 @@ def test_instance_observation_defaults() -> None:
     )
     assert obs.mask_polygon_px == ()
     assert obs.source_tile is None
+
+
+def test_evidence_request_rejects_invalid_job_kind() -> None:
+    with pytest.raises(ValueError, match="Invalid job_kind"):
+        EvidenceRequest(
+            stream_id="a3_val",
+            request_id="bad-1",
+            scope="tile",
+            track_ids=(1,),
+            kind="recheck_tile",
+            job_kind="tiles_al",
+            reason="typo",
+            expected_gain=0.1,
+            estimated_cost_ns=5_000_000,
+            latest_ready_ns=50_000_000,
+        )
 
 
 def test_load_runtime_config_from_json(tmp_path: Path) -> None:

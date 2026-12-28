@@ -29,15 +29,16 @@ def make_request(
     job_kind: str = "frame_640",
 ) -> EvidenceRequest:
     return EvidenceRequest(
+        stream_id="default",
         request_id=req_id,
         scope="tile",
         track_ids=(1,),
         kind="recheck_tile",
+        job_kind=job_kind,
         reason="unit_test",
         expected_gain=0.25,
         estimated_cost_ns=cost_ns,
         latest_ready_ns=latest_ready_ns,
-        job_kind=job_kind,
     )
 
 
@@ -149,6 +150,20 @@ def test_pr6_bug3_separate_histories_per_job_kind() -> None:
     )
     assert single.accepted is True
     assert single.predicted_ready_ns == 2_405_000_000
+
+
+def test_reserve_uses_decision_time_when_delayed() -> None:
+    gate: ComputeAdmissionGate = ComputeAdmissionGate(
+        queue_capacity=1, default_service_ns=15_000_000
+    )
+    a = gate.evaluate(make_request("A", latest_ready_ns=100_000_000, cost_ns=15_000_000), now_ns=0)
+    gate.reserve(a, now_ns=0)
+    b = gate.evaluate(
+        make_request("B", latest_ready_ns=100_000_000, cost_ns=15_000_000), now_ns=20_000_000
+    )
+    gate.reserve(b, now_ns=24_000_000)
+    # B must stay booked as 15 ms, not 11 ms.
+    assert gate.snapshot(now_ns=24_000_000).worker_free_ns == 39_000_000
 
 
 def test_admission_writes_jsonl_event_log(tmp_path: Path) -> None:

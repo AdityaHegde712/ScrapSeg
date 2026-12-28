@@ -181,7 +181,7 @@ class ComputeAdmissionGate:
         if not admission.accepted:
             raise ValueError(f"Cannot reserve rejected request: {admission.request_id}")
 
-        start_ns: int = max(now_ns, self._compute_worker_free_ns(now_ns))
+        start_ns: int = self._compute_worker_free_ns(admission.decision_ns)
         est_cost_ns: int = max(0, admission.predicted_ready_ns - start_ns)
         job: OutstandingJob = OutstandingJob(
             request_id=admission.request_id,

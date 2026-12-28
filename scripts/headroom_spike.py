@@ -43,34 +43,6 @@ def percentile_stats_ms(samples_ns: list[int]) -> dict[str, float]:
     }
 
 
-def extract_tiles(
-    image: np.ndarray,
-    tile_size: int = 640,
-    overlap_px: int = 64,
-) -> list[np.ndarray]:
-    height, width = image.shape[:2]
-    stride: int = tile_size - overlap_px
-    tiles: list[np.ndarray] = []
-
-    ys: list[int] = list(range(0, max(1, height - tile_size + 1), stride))
-    xs: list[int] = list(range(0, max(1, width - tile_size + 1), stride))
-    if ys[-1] + tile_size < height:
-        ys.append(max(0, height - tile_size))
-    if xs[-1] + tile_size < width:
-        xs.append(max(0, width - tile_size))
-
-    for y0 in ys:
-        for x0 in xs:
-            crop: np.ndarray = image[y0 : y0 + tile_size, x0 : x0 + tile_size]
-            if crop.shape[0] != tile_size or crop.shape[1] != tile_size:
-                padded: np.ndarray = np.zeros((tile_size, tile_size, 3), dtype=image.dtype)
-                padded[: crop.shape[0], : crop.shape[1]] = crop
-                crop = padded
-            tiles.append(crop)
-
-    return tiles
-
-
 def main() -> int:
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
         description="Profile full-path SteelDS latency on local GPU."
@@ -98,7 +70,6 @@ def main() -> int:
     model: YOLO = YOLO(args.model)
 
     decode_ns: list[int] = []
-    resize_ns: list[int] = []
     infer_640_ns: list[int] = []
     total_640_ns: list[int] = []
     tile_extract_ns: list[int] = []
@@ -113,10 +84,7 @@ def main() -> int:
         if frame is None:
             continue
 
-        resized: np.ndarray = cv2.resize(frame, (640, 640), interpolation=cv2.INTER_LINEAR)
-        t2: int = time.perf_counter_ns()
-
-    # Preserve aspect ratio to match Ultralytics training/validation input.
+        # Preserve aspect ratio to match Ultralytics training/validation input.
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         t3: int = time.perf_counter_ns()
@@ -146,9 +114,8 @@ def main() -> int:
         frame_shape = [int(frame.shape[1]), int(frame.shape[0])]
         tile_count = len(tiles)
         decode_ns.append(t1 - t0)
-        resize_ns.append(t2 - t1)
         infer_640_ns.append(t4 - t3)
-        total_640_ns.append((t1 - t0) + (t2 - t1) + (t4 - t3))
+        total_640_ns.append((t1 - t0) + (t4 - t3))
         tile_extract_ns.append(t6 - t5)
         infer_tiled_ns.append(t8 - t7)
 
@@ -175,7 +142,6 @@ def main() -> int:
         "peak_vram_mb": peak_vram_mb,
         "stages": {
             "cpu_jpeg_decode": percentile_stats_ms(decode_ns),
-            "cpu_resize_640": percentile_stats_ms(resize_ns),
             "gpu_infer_640_fp16": percentile_stats_ms(infer_640_ns),
             "end_to_end_640_frame": percentile_stats_ms(total_640_ns),
             "cpu_tile_extract": percentile_stats_ms(tile_extract_ns),

@@ -27,12 +27,12 @@ class Frame:
 
 @dataclass(frozen=True)
 class InstanceObservation:
+    stream_id: str
     frame_id: int
     class_id: int
     class_name: str
     confidence: float
     bbox_xyxy_px: tuple[float, float, float, float]
-    stream_id: str = "default"
     mask_polygon_px: tuple[tuple[float, float], ...] = ()
     class_scores: dict[str, float] = field(default_factory=dict)
     inference_end_ns: int = 0
@@ -41,6 +41,7 @@ class InstanceObservation:
 
 @dataclass
 class TrackState:
+    stream_id: str
     track_id: int
     last_seen_ns: int
     class_evidence: dict[str, float]
@@ -49,7 +50,6 @@ class TrackState:
     position: tuple[float, float]
     velocity: tuple[float, float]
     uncertainty: float
-    stream_id: str = "default"
     status: str = "active"
     mask_polygon_px: tuple[tuple[float, float], ...] = ()
     age_frames: int = 1
@@ -57,6 +57,7 @@ class TrackState:
 
 @dataclass(frozen=True)
 class SortTarget:
+    stream_id: str
     command_id: str
     track_id: int
     destination: str
@@ -66,7 +67,6 @@ class SortTarget:
     deadline_ns: int
     confidence: float
     policy_version: str
-    stream_id: str = "default"
 
 
 @dataclass(frozen=True)
@@ -94,18 +94,24 @@ class ResourceSnapshot:
 
 @dataclass(frozen=True)
 class EvidenceRequest:
+    stream_id: str
     request_id: str
     scope: str  # "frame" | "tile" | "track"
     track_ids: tuple[int, ...]
     kind: str  # "refresh_frame" | "recheck_tile" | "discovery"
+    job_kind: str  # "frame_640" | "tile_1" | "tile_row" | "tiles_all"
     reason: str
     expected_gain: float
     estimated_cost_ns: int
     latest_ready_ns: int
-    stream_id: str = "default"
-    job_kind: str = "frame_640"  # "frame_640" | "tile_1" | "tile_row" | "tiles_all"
     fallback: str = "propagate"
     roi_xyxy_px: tuple[int, int, int, int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.job_kind not in VALID_JOB_KINDS:
+            raise ValueError(
+                f"Invalid job_kind '{self.job_kind}'. Expected one of {VALID_JOB_KINDS}."
+            )
 
 
 @dataclass(frozen=True)
