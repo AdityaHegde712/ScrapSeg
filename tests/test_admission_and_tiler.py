@@ -193,3 +193,35 @@ def test_extract_tiles_4k_matches_profile_count_and_unmaps() -> None:
 
     poly = map_polygon_to_frame(((5.0, 6.0), (50.0, 60.0)), last_spec, 3840, 2160)
     assert poly[0] == (5.0 + last_spec.x0, 6.0 + last_spec.y0)
+
+
+def test_new_tile_layout() -> None:
+    from scrapseg.runtime.tiler import grid_origins, snap_roi_origin, extract_tile_row
+
+    assert snap_roi_origin(0, 0, 3840, 2160) == (0, 0)
+    assert snap_roi_origin(700, 700, 3840, 2160) == (320, 320)
+    assert snap_roi_origin(9999, 9999, 3840, 2160) == (3200, 1520)
+    xs, ys = grid_origins(3840, 2160)
+    assert len(xs) * len(ys) == 231
+    assert ys[-2:] == [1440, 1520]
+    frame = np.zeros((2160, 3840, 3), dtype=np.uint8)
+    row = extract_tile_row(frame)
+    tiles = extract_tiles(frame, overlap_px=160)
+    assert [spec.x0 for spec, _ in row] == [0, 480, 960, 1440, 1920, 2400, 2880, 3200]
+    assert len(tiles) == 40
+    assert sorted({spec.y0 for spec, _ in tiles}) == [0, 480, 960, 1440, 1520]
+
+
+def test_overlap_merge() -> None:
+    from scrapseg.runtime.tiler import TileDetection, TileSpec, merge_tile_detections
+
+    left = TileSpec('left', 0, 0, 640, 640, 640)
+    right = TileSpec('right', 480, 0, 640, 640, 640)
+    a = TileDetection((300, 100, 640, 200), 0.8, 1, left)
+    b = TileDetection((480, 100, 800, 200), 0.9, 1, right)
+    other = TileDetection((480, 100, 800, 200), 0.7, 2, right)
+    disjoint = TileDetection((900, 300, 1000, 400), 0.6, 1, right)
+    merged = merge_tile_detections([a, b, other, disjoint])
+    assert len(merged) == 3
+    assert merged[0].bbox == (300, 100, 800, 200)
+    assert merged[0].confidence == 0.9
