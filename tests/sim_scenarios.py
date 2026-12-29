@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import hashlib
 from pathlib import Path
 import random
 import sys
@@ -12,13 +13,14 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from scrapseg.contracts import EvidenceRequest, Frame, InstanceObservation
-from scrapseg.mock import MockBackend, MockPiece
+from scrapseg.mock import MockBackend, MockPiece, mock_truth
 from scrapseg.policy.base import ScriptedPolicy
 from scrapseg.replay.latency import FixedLatency, LatencyModel
 from scrapseg.replay.workload import BeltRun, Workload
 from scrapseg.runtime import ComputeAdmissionGate
 from scrapseg.sim.config import SimConfig
 from scrapseg.sim.engine import PredictionBackend, SimResult, Simulator
+from scrapseg.sim.scorer import ScoreSummary, score, summarize
 
 # Round test values, not measurements.
 DURATIONS: dict[str, int] = {
@@ -112,3 +114,36 @@ def simulate(pieces: Sequence[MockPiece], duration_ns: int = 14_000_000) -> SimR
         backend=MockBackend({"r1": pieces}, SimConfig()),
         latency=FixedLatency({"frame_640": duration_ns}),
     )
+
+
+def simulate_and_score(
+    pieces: Sequence[MockPiece], duration_ns: int = 14_000_000
+) -> ScoreSummary:
+    config: SimConfig = SimConfig()
+    pulses = simulate(pieces, duration_ns).pulses
+    truth = mock_truth("r1", pieces, config)
+    return summarize(score(Workload(ONE_BELT, config), truth, pulses, config))
+
+
+def two_belt_result() -> SimResult:
+    """Two belts and 40 random requests, for comparing logs between processes."""
+    pieces: list[MockPiece] = [
+        MockPiece(
+            f"p{i}",
+            "copper" if i % 2 == 0 else "steel",
+            300.0 * i + 100.0,
+            300.0 * i + 300.0,
+            200.0,
+            -1_200_000_000 + 200_000_000 * i,
+        )
+        for i in range(10)
+    ]
+    return run_script(
+        random_script(count=40, seed=3, stream_ids=("a", "b")),
+        belts=(BeltRun("a", "r1", 0, 200), BeltRun("b", "r1", 250_000_000, 200)),
+        backend=MockBackend({"r1": pieces}, SimConfig()),
+    )
+
+
+if __name__ == "__main__":
+    print(hashlib.sha256(two_belt_result().log.to_bytes()).hexdigest())
