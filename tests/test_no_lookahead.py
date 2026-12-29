@@ -7,11 +7,25 @@ from pathlib import Path
 
 import pytest
 
-from sim_scenarios import DURATIONS, SRC_DIR, EmptyBackend, random_script, run_script
+from sim_scenarios import DURATIONS, SRC_DIR, random_script, run_script
 from scrapseg.contracts import Frame, InstanceObservation
+from scrapseg.mock import MockBackend, MockPiece
 from scrapseg.replay.latency import FixedLatency
+from scrapseg.sim.config import SimConfig
 
 CUT_NS = 700_000_000
+# Entering from 1.2 s before the run, so some commits fall before the cut and some after.
+PIECES: list[MockPiece] = [
+    MockPiece(
+        f"p{i}",
+        "copper" if i % 2 == 0 else "steel",
+        300.0 * i + 100.0,
+        300.0 * i + 300.0,
+        200.0,
+        -1_200_000_000 + 100_000_000 * i,
+    )
+    for i in range(10)
+]
 PACKAGE_DIR: Path = SRC_DIR / "scrapseg"
 MODULES: list[Path] = sorted(
     path
@@ -27,7 +41,7 @@ class SlowerAfterCut(FixedLatency):
 
 
 class BlindAfterCut:
-    def __init__(self, inner: EmptyBackend) -> None:
+    def __init__(self, inner: MockBackend) -> None:
         self._inner = inner
 
     def predict(
@@ -43,13 +57,14 @@ class BlindAfterCut:
 
 
 def test_changing_the_future_does_not_change_the_past() -> None:
-    backend = EmptyBackend()
+    backend = MockBackend({"r1": PIECES}, SimConfig())
     normal = run_script(random_script(), backend=backend)
     changed = run_script(
         random_script(), backend=BlindAfterCut(backend), latency=SlowerAfterCut(DURATIONS)
     )
     before = [r for r in normal.log.records() if r["time_ns"] < CUT_NS]
-    assert before
+    commits = [r["time_ns"] for r in normal.log.records() if r["event"] == "commit"]
+    assert min(commits) < CUT_NS < max(commits)
     assert before == [r for r in changed.log.records() if r["time_ns"] < CUT_NS]
     assert normal.log.to_bytes() != changed.log.to_bytes()  # the change had an effect
 

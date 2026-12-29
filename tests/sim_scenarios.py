@@ -12,6 +12,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from scrapseg.contracts import EvidenceRequest, Frame, InstanceObservation
+from scrapseg.mock import MockBackend, MockPiece
 from scrapseg.policy.base import ScriptedPolicy
 from scrapseg.replay.latency import FixedLatency, LatencyModel
 from scrapseg.replay.workload import BeltRun, Workload
@@ -33,6 +34,7 @@ ROIS: dict[str, tuple[int, int, int, int] | None] = {
     "tiles_all": None,
 }
 ONE_BELT: tuple[BeltRun, ...] = (BeltRun("a", "r1", 0, 200),)
+COPPER: MockPiece = MockPiece("cu1", "copper", 1000.0, 1300.0, 300.0, 0)
 
 Script = Sequence[tuple[int, EvidenceRequest]]
 
@@ -101,3 +103,12 @@ def run_script(
         config=config,
         max_events=max_events,
     ).run()
+
+
+def simulate(pieces: Sequence[MockPiece], duration_ns: int = 14_000_000) -> SimResult:
+    """One full-frame look at the frame captured at 1.0 s."""
+    return run_script(
+        [(1_000_000_000, request("look", "frame_640"))],
+        backend=MockBackend({"r1": pieces}, SimConfig()),
+        latency=FixedLatency({"frame_640": duration_ns}),
+    )

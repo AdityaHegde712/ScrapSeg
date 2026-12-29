@@ -16,6 +16,8 @@ from scrapseg.contracts import (
     EvidenceResult,
     Frame,
     InstanceObservation,
+    SortTarget,
+    TrackState,
 )
 from scrapseg.policy.base import EvidencePolicy
 from scrapseg.replay.latency import LatencyModel
@@ -23,7 +25,16 @@ from scrapseg.replay.tiles import resolve_tiles
 from scrapseg.replay.workload import Workload
 from scrapseg.runtime import ComputeAdmissionGate
 from scrapseg.sim.config import SimConfig
+from scrapseg.sim.ejector import (
+    Ejector,
+    Pulse,
+    commit_deadline_ns,
+    make_target,
+    plan_pulse,
+    should_eject,
+)
 from scrapseg.sim.events import Event, EventKind, EventLog, EventQueue
+from scrapseg.sim.tracker import BeltTracker
 
 
 class PredictionBackend(Protocol):
@@ -40,6 +51,7 @@ class PredictionBackend(Protocol):
 class SimResult:
     log: EventLog
     evidence: tuple[EvidenceResult, ...]
+    pulses: tuple[Pulse, ...]
 
 
 @dataclass(frozen=True)
@@ -70,6 +82,8 @@ class Simulator:
 
         self._queue: EventQueue = EventQueue()
         self._log: EventLog = EventLog()
+        self._tracker: BeltTracker = BeltTracker(config)
+        self._ejector: Ejector = Ejector()
         self._evidence: list[EvidenceResult] = []
         self._request_ids: set[str] = set()
         self._running: _RunningJob | None = None
@@ -90,7 +104,9 @@ class Simulator:
             if handled > self._max_events:
                 raise RuntimeError(f"Stopped after max_events={self._max_events} events.")
             self._handle(self._queue.pop())
-        return SimResult(log=self._log, evidence=tuple(self._evidence))
+        return SimResult(
+            log=self._log, evidence=tuple(self._evidence), pulses=self._ejector.pulses
+        )
 
     def _handle(self, event: Event) -> None:
         if event.kind is EventKind.JOB_FINISHED:
@@ -100,6 +116,10 @@ class Simulator:
             self._schedule_tick(event.time_ns)
         elif event.kind is EventKind.POLICY_TICK:
             self._ask_policy(event.time_ns)
+        elif event.kind is EventKind.COMMIT:
+            self._commit(event)
+        elif event.kind is EventKind.PULSE_OPENED:
+            self._log_pulse(event.payload)
 
     def _schedule_tick(self, now_ns: int) -> None:
         if self._last_tick_ns != now_ns:
@@ -108,7 +128,7 @@ class Simulator:
 
     def _ask_policy(self, now_ns: int) -> None:
         requests: list[EvidenceRequest] = self._policy.propose(
-            now_ns, (), self._gate.snapshot(now_ns)
+            now_ns, self._tracker.active(), self._gate.snapshot(now_ns)
         )
         for request in requests:
             self._admit(request, now_ns)
@@ -212,5 +232,71 @@ class Simulator:
             duration_ns=job.duration_ns,
             observation_count=len(observations),
         )
+        self._update_tracks(job, observations, now_ns)
         if self._waiting:
             self._start_job(self._waiting.popleft(), now_ns)
+
+    def _update_tracks(
+        self, job: _RunningJob, observations: tuple[InstanceObservation, ...], now_ns: int
+    ) -> None:
+        # A piece that passed the nozzles before this frame was captured cannot be in it.
+        self._tracker.drop_passed(job.frame.capture_time_ns)
+        changed: tuple[int, ...] = self._tracker.update(
+            job.request.stream_id, job.frame.capture_time_ns, observations
+        )
+        for track_id in changed:
+            if not self._tracker.is_committed(track_id):
+                deadline_ns: int = commit_deadline_ns(self._tracker.get(track_id), self._config)
+                self._queue.push(max(now_ns, deadline_ns), EventKind.COMMIT, track_id)
+
+    def _commit(self, event: Event) -> None:
+        """Decide every track due now, then send the commands together."""
+        now_ns: int = event.time_ns
+        due: list[int] = [event.payload]
+        while (following := self._queue.peek()) is not None and (
+            following.time_ns == now_ns and following.kind is EventKind.COMMIT
+        ):
+            due.append(self._queue.pop().payload)
+
+        commands: list[tuple[SortTarget, Pulse]] = []
+        for track_id in due:
+            if self._tracker.is_committed(track_id):
+                continue
+            track: TrackState = self._tracker.get(track_id)
+            deadline_ns: int = commit_deadline_ns(track, self._config)
+            if deadline_ns > now_ns:
+                continue  # a later look moved the deadline and scheduled its own commit
+            self._tracker.mark_committed(track_id)
+            eject: bool = should_eject(track)
+            self._log.append(
+                "commit",
+                now_ns,
+                stream_id=track.stream_id,
+                track_id=track_id,
+                decision="eject" if eject else "pass",
+                late=now_ns > deadline_ns,
+            )
+            if eject:
+                commands.append(
+                    (make_target(track, now_ns, self._config), plan_pulse(track, self._config))
+                )
+
+        fired: set[str] = {
+            result.command_id
+            for result in self._ejector.dispatch(commands, now_ns)
+            if result.success
+        }
+        for _, pulse in commands:
+            if pulse.command_id in fired:
+                self._queue.push(pulse.open_ns, EventKind.PULSE_OPENED, pulse)
+
+    def _log_pulse(self, pulse: Pulse) -> None:
+        self._log.append(
+            "pulse",
+            pulse.open_ns,
+            command_id=pulse.command_id,
+            stream_id=pulse.stream_id,
+            first_nozzle=pulse.first_nozzle,
+            last_nozzle=pulse.last_nozzle,
+            close_ns=pulse.close_ns,
+        )

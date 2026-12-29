@@ -6,12 +6,11 @@ from dataclasses import replace
 
 import pytest
 
-import sim_scenarios  # noqa: F401  (puts src on sys.path)
+from sim_scenarios import COPPER
 from scrapseg.contracts import Frame, InstanceObservation
 from scrapseg.mock import MockBackend, MockPiece, mock_truth
 from scrapseg.sim.config import SimConfig
 
-COPPER = MockPiece("cu1", "copper", 1000.0, 1300.0, 300.0, 0)
 
 
 def predict(

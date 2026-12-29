@@ -65,6 +65,9 @@ class BeltTracker:
             _copy(record.state) for record in self._records.values() if not record.committed
         )
 
+    def is_committed(self, track_id: int) -> bool:
+        return self._records[track_id].committed
+
     def mark_committed(self, track_id: int) -> None:
         self._records[track_id].committed = True
 
