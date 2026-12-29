@@ -16,6 +16,10 @@ class TileSpec:
     valid_w: int
     valid_h: int
 
+    @property
+    def crop_key(self) -> tuple[int, int]:
+        return (self.x0, self.y0)
+
 
 def extract_tiles(
     image: np.ndarray,
@@ -161,8 +165,21 @@ def overlap_area_iou(a: TileDetection, b: TileDetection) -> float:
     return intersection / union if union > 0 else 0.0
 
 
+def overlap_smaller_area(a: TileDetection, b: TileDetection) -> float:
+    """Compare boxes only inside the region visible to both source tiles."""
+    visible_a = (a.tile.x0, a.tile.y0, a.tile.x0 + a.tile.valid_w,
+                 a.tile.y0 + a.tile.valid_h)
+    visible_b = (b.tile.x0, b.tile.y0, b.tile.x0 + b.tile.valid_w,
+                 b.tile.y0 + b.tile.valid_h)
+    shared = _intersection(visible_a, visible_b)
+    clipped_a = _intersection(a.bbox, shared)
+    clipped_b = _intersection(b.bbox, shared)
+    smaller = min(_area(clipped_a), _area(clipped_b))
+    return _area(_intersection(clipped_a, clipped_b)) / smaller if smaller else 0.0
+
+
 def merge_tile_detections(
-    detections: list[TileDetection], threshold: float = 0.5,
+    detections: list[TileDetection], threshold: float = 0.8,
 ) -> list[TileDetection]:
     if not 0 < threshold <= 1:
         raise ValueError("threshold must be in (0, 1].")
@@ -176,7 +193,7 @@ def merge_tile_detections(
     for i, a in enumerate(detections):
         for j in range(i + 1, len(detections)):
             b = detections[j]
-            if a.class_id == b.class_id and a.tile != b.tile and overlap_area_iou(a, b) >= threshold:
+            if a.class_id == b.class_id and a.tile.crop_key != b.tile.crop_key and overlap_smaller_area(a, b) >= threshold:
                 parents[root(j)] = root(i)
 
     groups: dict[int, list[TileDetection]] = {}

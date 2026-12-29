@@ -29,7 +29,7 @@ CLASS_ID_TO_NAME: dict[int, str] = {
 class RuntimeConfig:
     imgsz: int = 640
     tile_size: int = 640
-    tile_overlap_px: int = 64
+    tile_overlap_px: int = 160
     queue_capacity: int = 1
     target_fps: float = 100.0
     # Inferred from ~14.8 px/frame at 0.026 cm/px (~0.385 m/s vs 0.4-0.5 m/s spec).

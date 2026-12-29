@@ -225,3 +225,31 @@ def test_overlap_merge() -> None:
     assert len(merged) == 3
     assert merged[0].bbox == (300, 100, 800, 200)
     assert merged[0].confidence == 0.9
+
+
+def test_crop_keys_distinguish_rows() -> None:
+    from scrapseg.runtime.tiler import extract_tile_row
+
+    frame = np.zeros((2160, 3840, 3), dtype=np.uint8)
+    top = extract_tiles(frame, overlap_px=160)[0][0]
+    row = extract_tile_row(frame, y0=960)[0][0]
+    assert top.crop_key == (0, 0)
+    assert row.crop_key == (0, 960)
+
+
+def test_smaller_overlap_merges_different_heights() -> None:
+    from scrapseg.runtime.tiler import TileDetection, TileSpec, merge_tile_detections
+
+    left = TileSpec('left', 0, 0, 640, 640, 640)
+    right = TileSpec('right', 480, 0, 640, 640, 640)
+    a = TileDetection((300, 100, 640, 300), 0.8, 1, left)
+    b = TileDetection((480, 140, 800, 220), 0.9, 1, right)
+    other = TileDetection((480, 140, 800, 220), 0.7, 2, right)
+    disjoint = TileDetection((800, 400, 900, 500), 0.6, 1, right)
+    assert len(merge_tile_detections([a, b, other, disjoint])) == 3
+
+
+def test_default_overlap_matches_layout() -> None:
+    from scrapseg.config import RuntimeConfig
+
+    assert RuntimeConfig().tile_overlap_px == 160
