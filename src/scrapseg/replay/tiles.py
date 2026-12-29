@@ -1,7 +1,11 @@
-"""Which tiles a job covers.
+"""Which tiles a job covers, and how a tile is named.
 
 The layout itself comes from `scrapseg.runtime.tiler`, so there is only one.
-A tile is named after its corner because the tiler's `tile_id` repeats across rows.
+
+`InstanceObservation.source_tile` always holds a tile's corner, as `x480_y960`.
+The tiler's own `tile_id` (`r0_c1`) cannot be used: every `tile_row` starts at
+`r0`, so the same ID stands for different crops. Backends that run the tiler or
+read saved crops should build their observations with `tile_observation`.
 """
 
 from __future__ import annotations
@@ -12,8 +16,15 @@ import re
 
 import numpy as np
 
-from scrapseg.contracts import VALID_JOB_KINDS
-from scrapseg.runtime.tiler import TileSpec, extract_tile_row, extract_tiles, grid_origins
+from scrapseg.config import CLASS_ID_TO_NAME
+from scrapseg.contracts import VALID_JOB_KINDS, Frame, InstanceObservation
+from scrapseg.runtime.tiler import (
+    TileDetection,
+    TileSpec,
+    extract_tile_row,
+    extract_tiles,
+    grid_origins,
+)
 from scrapseg.sim.config import SimConfig
 
 _TILE_NAME: re.Pattern[str] = re.compile(r"x(\d+)_y(\d+)")
@@ -26,8 +37,26 @@ def tile_name(x0: int, y0: int) -> str:
 def parse_tile_name(name: str) -> tuple[int, int]:
     match: re.Match[str] | None = _TILE_NAME.fullmatch(name)
     if match is None:
-        raise ValueError(f"Not a tile name: {name!r}")
+        raise ValueError(
+            f"Not a tile name: {name!r}. Expected a corner such as 'x480_y960'; "
+            "use tile_observation() for tiler output."
+        )
     return int(match[1]), int(match[2])
+
+
+def tile_observation(detection: TileDetection, frame: Frame) -> InstanceObservation:
+    """Turn one tiler detection, with its box in frame pixels, into an observation."""
+    if detection.class_id not in CLASS_ID_TO_NAME:
+        raise ValueError(f"Unknown class_id: {detection.class_id}")
+    return InstanceObservation(
+        stream_id=frame.stream_id,
+        frame_id=frame.frame_id,
+        class_id=detection.class_id,
+        class_name=CLASS_ID_TO_NAME[detection.class_id],
+        confidence=detection.confidence,
+        bbox_xyxy_px=detection.bbox,
+        source_tile=tile_name(*detection.tile.crop_key),
+    )
 
 
 def resolve_tiles(

@@ -46,7 +46,7 @@ def test_tile_names_are_unique_and_reversible() -> None:
     names = [t.tile_id for row in rows for t in row]
     assert len(set(names)) == 16
     assert parse_tile_name("x480_y960") == (480, 960)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="tile_observation"):  # says how to fix it
         parse_tile_name("r0_c0")
 
 
