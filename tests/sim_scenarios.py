@@ -95,8 +95,8 @@ def run_script(
     latency: LatencyModel | None = None,
     max_events: int = 5_000_000,
     policy: EvidencePolicy | None = None,
+    config: SimConfig = SimConfig(),
 ) -> SimResult:
-    config: SimConfig = SimConfig()
     return Simulator(
         workload=Workload(belts, config),
         policy=policy or ScriptedPolicy(script),

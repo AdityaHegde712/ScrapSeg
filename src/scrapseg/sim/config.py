@@ -26,6 +26,7 @@ class SimConfig:
     nozzle_count: int = 160
     actuation_lead_ns: int = 40_000_000
     pulse_pad_ns: int = 5_000_000  # assumed
+    nozzle_cooldown_ns: int = 5_000_000  # assumed: rest between two pulses on one nozzle
     eject_coverage: float = 0.5  # assumed
 
     @classmethod

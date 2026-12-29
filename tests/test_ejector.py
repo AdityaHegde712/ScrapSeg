@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from sim_scenarios import COPPER, request, run_script, simulate
+from sim_scenarios import COPPER, request, run_script, simulate, simulate_and_score
 from scrapseg.contracts import Frame, InstanceObservation, SortTarget, TrackState
 from scrapseg.mock import MockBackend
 from scrapseg.replay.latency import FixedLatency
@@ -40,6 +40,14 @@ def command(command_id: str, deadline_ns: int) -> tuple[SortTarget, Pulse]:
         "a", command_id, 1, "copper", "belt_px", (0.0, 0.0), 0, deadline_ns, 1.0, "commit-v1"
     )
     return target, Pulse(command_id, "a", 0, 0, deadline_ns + 40, deadline_ns + 50)
+
+
+def spaced(
+    command_id: str, open_ns: int, close_ns: int, nozzles: tuple[int, int] = (0, 0), stream: str = "a"
+) -> tuple[SortTarget, Pulse]:
+    """A command for chosen nozzles and times, due 40 ns before the valves open."""
+    target, _ = command(command_id, deadline_ns=open_ns - 40)
+    return replace(target, stream_id=stream), Pulse(command_id, stream, *nozzles, open_ns, close_ns)
 
 
 def test_pulse_matches_design_example() -> None:
@@ -138,14 +146,14 @@ def test_a_later_look_can_move_the_deadline() -> None:
 
 
 def test_dispatch_is_earliest_deadline_first() -> None:
-    ejector = Ejector()
+    ejector = Ejector(cooldown_ns=0)
     results = ejector.dispatch([command("b", deadline_ns=20), command("a", deadline_ns=10)], now_ns=0)
     assert [r.command_id for r in results] == ["a", "b"]
     assert [p.command_id for p in ejector.pulses] == ["a", "b"]
 
 
 def test_late_command_fires_nothing() -> None:
-    ejector = Ejector()
+    ejector = Ejector(cooldown_ns=0)
     (on_time,) = ejector.dispatch([command("a", deadline_ns=10)], now_ns=10)
     (late,) = ejector.dispatch([command("b", deadline_ns=10)], now_ns=11)
     assert on_time.success
@@ -232,3 +240,110 @@ def test_leftover_commit_for_a_dropped_track_is_ignored() -> None:
     )
     assert result.evidence[-1].available_ns == 1_874_000_000
     assert [c["time_ns"] for c in commits(result)] == [1_674_334_719]
+
+
+def test_simultaneous_conflict_goes_to_the_earliest_deadline() -> None:
+    ejector = Ejector(cooldown_ns=5)
+    later, earlier = spaced("later", 110, 210), spaced("earlier", 100, 200)
+    won, lost = ejector.dispatch([later, earlier], now_ns=0)
+    assert (won.command_id, won.success, won.failure_reason) == ("earlier", True, None)
+    assert (lost.command_id, lost.success, lost.failure_reason) == ("later", False, "conflict")
+    assert [p.command_id for p in ejector.pulses] == ["earlier"]
+    assert ejector.blocked_by == {"later": "earlier"}
+
+
+def test_earlier_reservation_blocks_a_later_command() -> None:
+    ejector = Ejector(cooldown_ns=5)
+    ejector.dispatch([spaced("first", 100, 200)], now_ns=0)
+    (result,) = ejector.dispatch([spaced("second", 150, 250)], now_ns=90)
+    assert (result.success, result.failure_reason, result.completion_time_ns) == (
+        False,
+        "conflict",
+        90,
+    )
+    assert ejector.blocked_by == {"second": "first"}
+
+
+@pytest.mark.parametrize(
+    ("open_ns", "close_ns", "fires"),
+    [(204, 300, False), (205, 300, True), (50, 96, False), (50, 95, True)],
+)
+def test_nozzle_needs_its_cooldown_between_pulses(open_ns: int, close_ns: int, fires: bool) -> None:
+    ejector = Ejector(cooldown_ns=5)
+    ejector.dispatch([spaced("first", 100, 200)], now_ns=0)
+    (result,) = ejector.dispatch([spaced("second", open_ns, close_ns)], now_ns=0)
+    assert result.success is fires
+
+
+@pytest.mark.parametrize(
+    ("nozzles", "stream", "fires"),
+    [((4, 6), "a", False), ((5, 6), "a", True), ((4, 6), "b", True)],
+)
+def test_only_shared_nozzles_on_one_belt_conflict(
+    nozzles: tuple[int, int], stream: str, fires: bool
+) -> None:
+    ejector = Ejector(cooldown_ns=5)
+    ejector.dispatch([spaced("first", 100, 200, nozzles=(0, 4))], now_ns=0)
+    (result,) = ejector.dispatch([spaced("second", 100, 200, nozzles, stream)], now_ns=0)
+    assert result.success is fires
+
+
+def test_rejected_commands_reserve_nothing() -> None:
+    ejector = Ejector(cooldown_ns=5)
+    results = ejector.dispatch(
+        [
+            spaced("late", 100, 400, nozzles=(0, 9)),  # due at 60
+            spaced("first", 200, 300, nozzles=(0, 4)),
+            spaced("blocked", 210, 310, nozzles=(4, 9)),
+            spaced("free", 220, 320, nozzles=(5, 9)),  # shares nozzles only with "blocked"
+        ],
+        now_ns=61,
+    )
+    assert [r.failure_reason for r in results] == ["late", None, "conflict", None]
+    assert ejector.blocked_by == {"blocked": "first"}
+
+
+def test_cooldown_cannot_be_negative() -> None:
+    with pytest.raises(ValueError, match="cooldown_ns"):
+        Ejector(cooldown_ns=-1)
+
+
+def test_conflict_in_a_run_is_logged_and_the_piece_is_missed() -> None:
+    # Both pieces need nozzle 54 (1296 to 1320 px) at the same time.
+    neighbour = replace(COPPER, piece_id="cu2", x1=1310.0, x2=1500.0)
+    result = simulate([COPPER, neighbour])
+    assert [p.command_id for p in result.pulses] == ["a:1"]
+    (rejected,) = [r for r in result.log.records() if r["event"] == "command_rejected"]
+    assert rejected == {
+        "event": "command_rejected",
+        "time_ns": 1_674_334_719,
+        "stream_id": "a",
+        "track_id": 2,
+        "command_id": "a:2",
+        "reason": "conflict",
+        "blocked_by": "a:1",
+    }
+    summary = simulate_and_score([COPPER, neighbour])
+    assert (summary.recovered, summary.missed) == (1, 1)
+
+
+def test_late_command_in_a_run_is_logged_as_late() -> None:
+    result = simulate([COPPER], duration_ns=700_000_000)
+    (rejected,) = [r for r in result.log.records() if r["event"] == "command_rejected"]
+    assert (rejected["command_id"], rejected["reason"], rejected["blocked_by"]) == (
+        "a:1",
+        "late",
+        None,
+    )
+
+
+def test_cooldown_comes_from_the_config() -> None:
+    # The second piece's valves open 6 ms after the first piece's valves close.
+    follower = replace(COPPER, piece_id="cu2", enter_image_ns=218_702_703)
+    script = [(1_300_000_000, request("look", "frame_640"))]
+    backend = MockBackend({"r1": [COPPER, follower]}, SimConfig())
+    counts = [
+        len(run_script(script, backend=backend, config=SimConfig(nozzle_cooldown_ns=ns)).pulses)
+        for ns in (5_000_000, 7_000_000)
+    ]
+    assert counts == [2, 1]

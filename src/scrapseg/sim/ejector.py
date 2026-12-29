@@ -66,26 +66,58 @@ def make_target(track: TrackState, now_ns: int, config: SimConfig) -> SortTarget
 
 
 class Ejector:
-    """Sends commands earliest deadline first; a late command does nothing."""
+    """Sends commands earliest deadline first.
 
-    def __init__(self) -> None:
+    A command reserves its nozzles for the whole pulse plus a cooldown. A command
+    that is late, or that needs a reserved nozzle, is rejected whole.
+    """
+
+    def __init__(self, cooldown_ns: int) -> None:
+        if cooldown_ns < 0:
+            raise ValueError("cooldown_ns cannot be negative.")
+        self._cooldown_ns: int = cooldown_ns
         self._pulses: list[Pulse] = []
+        self._reserved: list[Pulse] = []  # pulses that can still block a new one
+        self._blocked_by: dict[str, str] = {}
 
     @property
     def pulses(self) -> tuple[Pulse, ...]:
         return tuple(self._pulses)
 
+    @property
+    def blocked_by(self) -> dict[str, str]:
+        """For each command rejected as a conflict, the command that held a nozzle."""
+        return dict(self._blocked_by)
+
     def dispatch(
         self, commands: Sequence[tuple[SortTarget, Pulse]], now_ns: int
     ) -> tuple[SortResult, ...]:
+        self._reserved = [p for p in self._reserved if p.close_ns + self._cooldown_ns > now_ns]
         results: list[SortResult] = []
         for target, pulse in sorted(commands, key=lambda c: (c[0].deadline_ns, c[0].command_id)):
             if now_ns > target.deadline_ns:
                 results.append(SortResult(target.command_id, now_ns, False, "late"))
                 continue
+            holder: Pulse | None = next(
+                (held for held in self._reserved if self._conflict(held, pulse)), None
+            )
+            if holder is not None:
+                self._blocked_by[target.command_id] = holder.command_id
+                results.append(SortResult(target.command_id, now_ns, False, "conflict"))
+                continue
+            self._reserved.append(pulse)
             self._pulses.append(pulse)
             results.append(SortResult(target.command_id, pulse.close_ns, True))
         return tuple(results)
+
+    def _conflict(self, a: Pulse, b: Pulse) -> bool:
+        return (
+            a.stream_id == b.stream_id
+            and a.first_nozzle <= b.last_nozzle
+            and b.first_nozzle <= a.last_nozzle
+            and a.open_ns < b.close_ns + self._cooldown_ns
+            and b.open_ns < a.close_ns + self._cooldown_ns
+        )
 
 
 def _command_id(track: TrackState) -> str:

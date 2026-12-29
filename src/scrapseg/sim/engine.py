@@ -89,7 +89,7 @@ class Simulator:
         self._queue: EventQueue = EventQueue()
         self._log: EventLog = EventLog()
         self._tracker: BeltTracker = BeltTracker(config)
-        self._ejector: Ejector = Ejector()
+        self._ejector: Ejector = Ejector(config.nozzle_cooldown_ns)
         self._evidence: list[EvidenceResult] = []
         self._request_ids: set[str] = set()
         self._running: _RunningJob | None = None
@@ -294,14 +294,21 @@ class Simulator:
             if eject:
                 commands.append(self._command(track, now_ns, planned.late))
 
-        fired: set[str] = {
-            result.command_id
-            for result in self._ejector.dispatch(commands, now_ns)
-            if result.success
-        }
-        for _, pulse in commands:
-            if pulse.command_id in fired:
+        by_id: dict[str, tuple[SortTarget, Pulse]] = {c[0].command_id: c for c in commands}
+        for result in self._ejector.dispatch(commands, now_ns):
+            target, pulse = by_id[result.command_id]
+            if result.success:
                 self._queue.push(pulse.open_ns, EventKind.PULSE_OPENED, pulse)
+            else:
+                self._log.append(
+                    "command_rejected",
+                    now_ns,
+                    command_id=target.command_id,
+                    stream_id=target.stream_id,
+                    track_id=target.track_id,
+                    reason=result.failure_reason,
+                    blocked_by=self._ejector.blocked_by.get(target.command_id),
+                )
 
     def _command(self, track: TrackState, now_ns: int, late: bool) -> tuple[SortTarget, Pulse]:
         target: SortTarget = make_target(track, now_ns, self._config)

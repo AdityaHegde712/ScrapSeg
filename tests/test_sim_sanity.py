@@ -58,7 +58,14 @@ def test_4_split_track_counts_the_piece_once() -> None:
 
 def test_5_same_seed_gives_identical_logs_across_processes() -> None:
     logged = {r["event"] for r in two_belt_result().log.records()}
-    assert logged == {"admission", "job_start", "job_finish", "commit", "pulse"}
+    assert logged == {
+        "admission",
+        "job_start",
+        "job_finish",
+        "commit",
+        "command_rejected",
+        "pulse",
+    }
     first = digest(hash_seed="0")
     assert len(first) == 64
     assert first == digest(hash_seed="1")
