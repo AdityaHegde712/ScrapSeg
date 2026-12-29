@@ -16,8 +16,6 @@ from scrapseg.sim.config import SimConfig
 
 Box = tuple[float, float, float, float]
 
-_EDGE_TOLERANCE_PX: float = 1.0
-
 
 @dataclass
 class _Record:
@@ -110,8 +108,9 @@ class BeltTracker:
             )
             if overlap < self._min_overlap:
                 continue
-            # Ties: higher IoU, then the lowest track ID.
-            candidate: tuple[float, float, int] = (overlap, iou, -track_id)
+            # A small box inside a big one overlaps both fully, so IoU picks the winner.
+            # Ties: larger overlap, then the lowest track ID.
+            candidate: tuple[float, float, int] = (iou, overlap, -track_id)
             if best is None or candidate > best:
                 best = candidate
         return None if best is None else -best[2]
@@ -169,12 +168,19 @@ def _centre(box: Box) -> tuple[float, float]:
 
 
 def _merge_sides(old: Box, new: Box, view: Box) -> Box:
-    """Trust each new side, unless the edge of the view may have cut it there."""
-    sides: list[float] = []
-    for i, larger in enumerate((min, min, max, max)):
-        cut: bool = abs(new[i] - view[i]) <= _EDGE_TOLERANCE_PX
-        sides.append(larger(old[i], new[i]) if cut else new[i])
-    return (sides[0], sides[1], sides[2], sides[3])
+    """Use the new box, unless the piece is known to reach outside this view.
+
+    A cut on one side can move the others too (only the tail of a slanted piece
+    is left in view), so a partial look can only make the box larger.
+    """
+    if _intersect(old, view) == old:
+        return new
+    return (
+        min(old[0], new[0]),
+        min(old[1], new[1]),
+        max(old[2], new[2]),
+        max(old[3], new[3]),
+    )
 
 
 def _intersect(a: Box, b: Box) -> Box:

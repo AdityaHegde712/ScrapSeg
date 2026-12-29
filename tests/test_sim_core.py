@@ -70,3 +70,9 @@ def test_latest_frame_is_newest_captured() -> None:
 def test_workload_rejects_duplicate_belts() -> None:
     with pytest.raises(ValueError, match="stream_id"):
         Workload([BeltRun("a", "r1", 0, 1), BeltRun("a", "r2", 0, 1)], SimConfig())
+
+
+def test_run_ends_when_the_next_frame_would_have_arrived() -> None:
+    w = Workload([BeltRun("a", "r1", 3_000_000, 3)], SimConfig())
+    assert not w.has_ended("a", 32_999_999)
+    assert w.has_ended("a", 33_000_000)

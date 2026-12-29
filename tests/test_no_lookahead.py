@@ -7,10 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from sim_scenarios import DURATIONS, SRC_DIR, random_script, run_script
-from scrapseg.contracts import Frame, InstanceObservation
+from sim_scenarios import DURATIONS, SRC_DIR, random_script, request, run_script
+from scrapseg.contracts import (
+    EvidenceRequest,
+    Frame,
+    InstanceObservation,
+    ResourceSnapshot,
+    TrackState,
+)
 from scrapseg.mock import MockBackend, MockPiece
 from scrapseg.replay.latency import FixedLatency
+from scrapseg.runtime.tiler import snap_roi_origin
 from scrapseg.sim.config import SimConfig
 
 CUT_NS = 700_000_000
@@ -67,6 +74,47 @@ def test_changing_the_future_does_not_change_the_past() -> None:
     assert min(commits) < CUT_NS < max(commits)
     assert before == [r for r in changed.log.records() if r["time_ns"] < CUT_NS]
     assert normal.log.to_bytes() != changed.log.to_bytes()  # the change had an effect
+
+
+class TrackReadingPolicy:
+    """Looks at the oldest open track through one tile, or at the whole frame if there is none."""
+
+    def __init__(self) -> None:
+        self.inputs: list[tuple[int, str]] = []
+        self.jobs: list[str] = []
+
+    def propose(
+        self, now_ns: int, tracks: tuple[TrackState, ...], resources: ResourceSnapshot
+    ) -> list[EvidenceRequest]:
+        self.inputs.append((now_ns, repr((tracks, resources))))
+        if resources.worker_free_ns > now_ns:
+            return []
+        kind, roi = "frame_640", None
+        if tracks and len(self.jobs) % 3:
+            x, belt_y = tracks[0].position
+            y = belt_y + 14.8 * now_ns / 10_000_000
+            x0, y0 = snap_roi_origin(x, y, 3840, 2160)
+            kind, roi = "tile_1", (x0, y0, x0 + 640, y0 + 640)
+        self.jobs.append(kind)
+        return [request(f"job{len(self.jobs)}", kind, roi=roi)]
+
+
+def test_policy_that_reads_tracks_sees_nothing_early() -> None:
+    backend = MockBackend({"r1": PIECES}, SimConfig())
+    policy, changed_policy = TrackReadingPolicy(), TrackReadingPolicy()
+    normal = run_script([], backend=backend, policy=policy)
+    changed = run_script(
+        [],
+        backend=BlindAfterCut(backend),
+        latency=SlowerAfterCut(DURATIONS),
+        policy=changed_policy,
+    )
+    assert set(policy.jobs) == {"frame_640", "tile_1"}
+    before = [entry for entry in policy.inputs if entry[0] < CUT_NS]
+    assert before == [entry for entry in changed_policy.inputs if entry[0] < CUT_NS]
+    assert policy.inputs != changed_policy.inputs
+    log_before = [r for r in normal.log.records() if r["time_ns"] < CUT_NS]
+    assert log_before == [r for r in changed.log.records() if r["time_ns"] < CUT_NS]
 
 
 def test_a_started_job_does_not_reveal_its_duration() -> None:

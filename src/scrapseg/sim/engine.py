@@ -61,6 +61,12 @@ class _RunningJob:
     duration_ns: int
 
 
+@dataclass(frozen=True)
+class _PlannedCommit:
+    time_ns: int
+    late: bool
+
+
 class Simulator:
     def __init__(
         self,
@@ -88,6 +94,7 @@ class Simulator:
         self._request_ids: set[str] = set()
         self._running: _RunningJob | None = None
         self._waiting: deque[EvidenceRequest] = deque()
+        self._planned: dict[int, _PlannedCommit] = {}  # by track ID, until committed
         self._last_tick_ns: int | None = None
         self._started: bool = False
 
@@ -141,6 +148,9 @@ class Simulator:
 
         if self._workload.latest_frame(request.stream_id, now_ns) is None:
             self._log_admission(request, now_ns, accepted=False, reason="no_frame")
+            return
+        if self._workload.has_ended(request.stream_id, now_ns):
+            self._log_admission(request, now_ns, accepted=False, reason="run_ended")
             return
         admission: Admission = self._gate.evaluate(request, now_ns)
         self._log_admission(
@@ -245,9 +255,15 @@ class Simulator:
             job.request.stream_id, job.frame.capture_time_ns, observations
         )
         for track_id in changed:
-            if not self._tracker.is_committed(track_id):
-                deadline_ns: int = commit_deadline_ns(self._tracker.get(track_id), self._config)
-                self._queue.push(max(now_ns, deadline_ns), EventKind.COMMIT, track_id)
+            if self._tracker.is_committed(track_id):
+                continue
+            deadline_ns: int = commit_deadline_ns(self._tracker.get(track_id), self._config)
+            # A track that already had a plan was known in time, so a small box
+            # change now cannot make it late.
+            late: bool = now_ns > deadline_ns and track_id not in self._planned
+            commit_ns: int = max(now_ns, deadline_ns)
+            self._planned[track_id] = _PlannedCommit(commit_ns, late)
+            self._queue.push(commit_ns, EventKind.COMMIT, track_id)
 
     def _commit(self, event: Event) -> None:
         """Decide every track due now, then send the commands together."""
@@ -260,12 +276,11 @@ class Simulator:
 
         commands: list[tuple[SortTarget, Pulse]] = []
         for track_id in due:
-            if self._tracker.is_committed(track_id):
-                continue
+            planned: _PlannedCommit | None = self._planned.get(track_id)
+            if planned is None or planned.time_ns != now_ns:
+                continue  # already committed, or a later look replaced this plan
+            del self._planned[track_id]
             track: TrackState = self._tracker.get(track_id)
-            deadline_ns: int = commit_deadline_ns(track, self._config)
-            if deadline_ns > now_ns:
-                continue  # a later look moved the deadline and scheduled its own commit
             self._tracker.mark_committed(track_id)
             eject: bool = should_eject(track)
             self._log.append(
@@ -274,12 +289,10 @@ class Simulator:
                 stream_id=track.stream_id,
                 track_id=track_id,
                 decision="eject" if eject else "pass",
-                late=now_ns > deadline_ns,
+                late=planned.late,
             )
             if eject:
-                commands.append(
-                    (make_target(track, now_ns, self._config), plan_pulse(track, self._config))
-                )
+                commands.append(self._command(track, now_ns, planned.late))
 
         fired: set[str] = {
             result.command_id
@@ -289,6 +302,15 @@ class Simulator:
         for _, pulse in commands:
             if pulse.command_id in fired:
                 self._queue.push(pulse.open_ns, EventKind.PULSE_OPENED, pulse)
+
+    def _command(self, track: TrackState, now_ns: int, late: bool) -> tuple[SortTarget, Pulse]:
+        target: SortTarget = make_target(track, now_ns, self._config)
+        pulse: Pulse = plan_pulse(track, self._config)
+        if not late and target.deadline_ns < now_ns:
+            # The last look moved the deadline just into the past: open as soon as possible.
+            target = replace(target, deadline_ns=now_ns)
+            pulse = replace(pulse, open_ns=now_ns + self._config.actuation_lead_ns)
+        return target, pulse
 
     def _log_pulse(self, pulse: Pulse) -> None:
         self._log.append(

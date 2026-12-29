@@ -21,10 +21,15 @@ def tracker() -> BeltTracker:
 
 
 def look(
-    tracker: BeltTracker, piece: MockPiece, frame_id: int, stream_id: str = "a"
+    tracker: BeltTracker,
+    piece: MockPiece,
+    frame_id: int,
+    stream_id: str = "a",
+    kind: str = "frame_640",
+    roi: tuple[int, int, int, int] | None = None,
 ) -> tuple[int, ...]:
     frame = Frame(stream_id, frame_id, frame_id * FRAME_NS, "", 3840, 2160)
-    seen = MockBackend({"r1": [piece]}, SimConfig()).predict("r1", frame, "frame_640", None)
+    seen = MockBackend({"r1": [piece]}, SimConfig()).predict("r1", frame, kind, roi)
     assert seen, "the piece should be in view"
     return tracker.update(stream_id, frame.capture_time_ns, seen)
 
@@ -122,3 +127,90 @@ def test_track_is_dropped_only_after_it_passes_the_nozzles(tracker: BeltTracker)
     tracker.drop_passed(1_923_000_000)
     with pytest.raises(KeyError):
         tracker.get(track_id)
+
+
+# --- Partial looks must not shrink a good track ---
+
+
+def test_slanted_piece_leaving_keeps_its_full_width(tracker: BeltTracker) -> None:
+    # A 45 degree bar, 400 px each way. At frame 160 its front is at 2368, so only
+    # the tail is still in the image: 1968 to 2160, and 192 px wide.
+    see(tracker, frame_id=100, bbox=(1000.0, 1080.0, 1400.0, 1480.0))
+    see(tracker, frame_id=160, bbox=(1000.0, 1968.0, 1192.0, 2160.0))
+    (track,) = tracker.active()
+    assert track.bbox_xyxy_px == pytest.approx((1000.0, -400.0, 1400.0, 0.0))
+
+
+def test_box_that_stops_short_of_the_edge_keeps_the_front(tracker: BeltTracker) -> None:
+    # At frame 155 the front is at 2294, past the image. The box ends 3 px above the edge.
+    see(tracker, frame_id=100, bbox=(1000.0, 1180.0, 1300.0, 1480.0))
+    see(tracker, frame_id=155, bbox=(1000.0, 1994.0, 1300.0, 2157.0))
+    (track,) = tracker.active()
+    assert track.bbox_xyxy_px == pytest.approx((1000.0, -300.0, 1300.0, 0.0))
+
+
+def test_look_through_one_tile_keeps_the_full_box(tracker: BeltTracker) -> None:
+    # The tile at x 480 ends at 1120, so it sees only part of the piece.
+    look(tracker, COPPER, frame_id=100)
+    look(tracker, COPPER, frame_id=101, kind="tile_1", roi=(480, 960, 1120, 1600))
+    (track,) = tracker.active()
+    assert track.bbox_xyxy_px == pytest.approx((1000.0, -300.0, 1300.0, 0.0))
+
+
+def test_whole_look_replaces_the_old_box(tracker: BeltTracker) -> None:
+    see(tracker, frame_id=100, bbox=(1000.0, 1180.0, 1300.0, 1480.0))
+    see(tracker, frame_id=101, bbox=(1010.0, 1204.8, 1290.0, 1484.8))
+    (track,) = tracker.active()
+    assert track.bbox_xyxy_px == pytest.approx((1010.0, -290.0, 1290.0, -10.0))
+
+
+# --- Matching ---
+
+
+@pytest.mark.parametrize("copper_first", [True, False])
+def test_piece_inside_another_box_keeps_its_own_track(
+    tracker: BeltTracker, copper_first: bool
+) -> None:
+    pieces = [
+        MockPiece("st1", "steel", 1000.0, 1600.0, 600.0, 0),
+        MockPiece("cu1", "copper", 1200.0, 1350.0, 150.0, 151_351_351),
+    ]
+    if copper_first:
+        pieces.reverse()
+    backend = MockBackend({"r1": pieces}, SimConfig())
+    for frame_id in range(60, 160, 2):
+        frame = Frame("a", frame_id, frame_id * FRAME_NS, "", 3840, 2160)
+        tracker.update("a", frame.capture_time_ns, backend.predict("r1", frame, "frame_640", None))
+    assert sorted(tuple(t.class_evidence.items()) for t in tracker.active()) == [
+        (("copper", 1.0),),
+        (("steel", 1.0),),
+    ]
+
+
+def test_piece_seen_in_two_tiles_is_one_track_with_one_age(tracker: BeltTracker) -> None:
+    ids = look(tracker, COPPER, frame_id=100, kind="tile_row", roi=(0, 960, 3840, 1600))
+    assert len(ids) == 1
+    (track,) = tracker.active()
+    assert track.bbox_xyxy_px == pytest.approx((1000.0, -300.0, 1300.0, 0.0))
+    assert track.age_frames == 1
+
+
+def test_two_boxes_in_one_view_never_share_a_track(tracker: BeltTracker) -> None:
+    (whole,) = look(tracker, COPPER, frame_id=100)
+    halves = look(tracker, replace(COPPER, split=True), frame_id=101)
+    assert len(halves) == 2
+    assert whole in halves
+
+
+def test_half_overlapping_neighbour_is_a_new_track(tracker: BeltTracker) -> None:
+    see(tracker, frame_id=100, bbox=(1000.0, 1180.0, 1300.0, 1480.0))
+    see(tracker, frame_id=100, bbox=(1150.0, 1180.0, 1450.0, 1480.0))
+    assert len(tracker.active()) == 2
+
+
+def test_track_is_compared_with_its_latest_view(tracker: BeltTracker) -> None:
+    # The views at frames 2 and 150 share no belt area, but each shares some with frame 100.
+    for frame_id in (2, 100, 150):
+        look(tracker, COPPER, frame_id)
+    (track,) = tracker.active()
+    assert track.age_frames == 3

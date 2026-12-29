@@ -83,7 +83,9 @@ def test_commit_happens_at_the_deadline() -> None:
 
 @pytest.mark.parametrize(("duration_ns", "pulse_count"), [(674_334_719, 1), (674_334_720, 0)])
 def test_result_counts_only_up_to_the_deadline(duration_ns: int, pulse_count: int) -> None:
-    assert len(simulate([COPPER], duration_ns=duration_ns).pulses) == pulse_count
+    result = simulate([COPPER], duration_ns=duration_ns)
+    assert len(result.pulses) == pulse_count
+    assert [c["late"] for c in commits(result)] == [pulse_count == 0]
 
 
 def test_first_seen_after_deadline_is_logged_as_late() -> None:
@@ -149,3 +151,84 @@ def test_late_command_fires_nothing() -> None:
     assert on_time.success
     assert (late.success, late.failure_reason) == (False, "late")
     assert [p.command_id for p in ejector.pulses] == ["a"]
+
+
+def test_better_look_after_the_new_deadline_still_fires() -> None:
+    """A valid plan must not be lost because a late look moves the front edge forward."""
+
+    class SharperBackend:
+        """The second look puts the front edge 2 px further forward."""
+
+        def predict(
+            self,
+            run_id: str,
+            frame: Frame,
+            job_kind: str,
+            roi_xyxy_px: tuple[int, int, int, int] | None,
+        ) -> tuple[InstanceObservation, ...]:
+            front = 14.8 * frame.frame_id + (2.0 if frame.frame_id > 100 else 0.0)
+            box = (1000.0, 14.8 * frame.frame_id - 300.0, 1300.0, front)
+            return (InstanceObservation("a", frame.frame_id, 1, "copper", 1.0, box),)
+
+    # The deadline is 1.674335 s. The second result arrives at 1.674 s and moves it to 1.672983 s.
+    result = run_script(
+        [
+            (1_000_000_000, request("r1", "frame_640")),
+            (1_400_000_000, request("r2", "tiles_all")),
+        ],
+        backend=SharperBackend(),
+        latency=FixedLatency({"frame_640": 14_000_000, "tiles_all": 274_000_000}),
+    )
+    (commit,) = commits(result)
+    assert (commit["time_ns"], commit["decision"], commit["late"]) == (
+        1_674_000_000,
+        "eject",
+        False,
+    )
+    (pulse,) = result.pulses
+    assert pulse.open_ns == 1_714_000_000  # 40 ms after the command, the soonest possible
+
+
+def test_late_look_at_a_passed_piece_is_not_a_new_track() -> None:
+    # Frame 165 still shows the piece's back edge, but its result arrives at 1.95 s,
+    # after the piece passed the nozzles at 1.922 s.
+    result = run_script(
+        [
+            (1_000_000_000, request("r1", "frame_640")),
+            (1_650_000_000, request("r2", "tiles_all")),
+        ],
+        backend=MockBackend({"r1": [COPPER]}, SimConfig()),
+        latency=FixedLatency({"frame_640": 14_000_000, "tiles_all": 300_000_000}),
+    )
+    assert [e.available_ns for e in result.evidence] == [1_014_000_000, 1_950_000_000]
+    assert all(e.observations for e in result.evidence)
+    assert len(commits(result)) == 1
+
+
+def test_leftover_commit_for_a_dropped_track_is_ignored() -> None:
+    """Each look may schedule a commit, and an old one can outlive its track."""
+    # Belt position (back, front) of the box in each look, by frame.
+    looks = {100: (-600.0, -300.0), 110: (-600.0, 0.0), 120: (-200.0, 0.0)}
+
+    class RevisingBackend:
+        def predict(
+            self,
+            run_id: str,
+            frame: Frame,
+            job_kind: str,
+            roi_xyxy_px: tuple[int, int, int, int] | None,
+        ) -> tuple[InstanceObservation, ...]:
+            if frame.frame_id not in looks:
+                return ()
+            back, front = (y + 14.8 * frame.frame_id for y in looks[frame.frame_id])
+            box = (1000.0, back, 1300.0, front)
+            return (InstanceObservation("a", frame.frame_id, 1, "copper", 1.0, box),)
+
+    # The first look schedules a commit at 1.877 s. The track commits at 1.674 s and is
+    # dropped by the job that finishes at 1.874 s, because its back edge passed at 1.854 s.
+    times = (1_000_000_000, 1_100_000_000, 1_200_000_000, 1_860_000_000)
+    result = run_script(
+        [(t, request(f"r{t}", "frame_640")) for t in times], backend=RevisingBackend()
+    )
+    assert result.evidence[-1].available_ns == 1_874_000_000
+    assert [c["time_ns"] for c in commits(result)] == [1_674_334_719]

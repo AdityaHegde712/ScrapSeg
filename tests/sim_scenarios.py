@@ -14,7 +14,7 @@ if str(SRC_DIR) not in sys.path:
 
 from scrapseg.contracts import EvidenceRequest, Frame, InstanceObservation
 from scrapseg.mock import MockBackend, MockPiece, mock_truth
-from scrapseg.policy.base import ScriptedPolicy
+from scrapseg.policy.base import EvidencePolicy, ScriptedPolicy
 from scrapseg.replay.latency import FixedLatency, LatencyModel
 from scrapseg.replay.workload import BeltRun, Workload
 from scrapseg.runtime import ComputeAdmissionGate
@@ -94,11 +94,12 @@ def run_script(
     backend: PredictionBackend | None = None,
     latency: LatencyModel | None = None,
     max_events: int = 5_000_000,
+    policy: EvidencePolicy | None = None,
 ) -> SimResult:
     config: SimConfig = SimConfig()
     return Simulator(
         workload=Workload(belts, config),
-        policy=ScriptedPolicy(script),
+        policy=policy or ScriptedPolicy(script),
         gate=ComputeAdmissionGate(default_service_ns_by_kind=DURATIONS),
         backend=backend or EmptyBackend(),
         latency=latency or FixedLatency(DURATIONS),

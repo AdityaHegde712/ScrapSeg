@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
-from sim_scenarios import EmptyBackend, random_script, request, run_script
+from sim_scenarios import (
+    COPPER,
+    DURATIONS,
+    EmptyBackend,
+    request,
+    random_script,
+    run_script,
+)
 from scrapseg.contracts import (
     EvidenceRequest,
     Frame,
@@ -12,6 +21,7 @@ from scrapseg.contracts import (
     ResourceSnapshot,
     TrackState,
 )
+from scrapseg.mock import MockBackend, MockPiece
 from scrapseg.policy.base import ScriptedPolicy
 from scrapseg.replay.latency import FixedLatency
 from scrapseg.replay.workload import BeltRun, Workload
@@ -141,3 +151,76 @@ def test_a_simulator_runs_only_once() -> None:
     simulator.run()
     with pytest.raises(RuntimeError, match="once"):
         simulator.run()
+
+
+class BusyPolicy:
+    """Asks for a full frame whenever the GPU is free."""
+
+    def __init__(self) -> None:
+        self.asked: int = 0
+        self.tracks_seen: list[tuple[TrackState, ...]] = []
+
+    def propose(
+        self, now_ns: int, tracks: tuple[TrackState, ...], resources: ResourceSnapshot
+    ) -> list[EvidenceRequest]:
+        self.tracks_seen.append(tracks)
+        if resources.worker_free_ns > now_ns:
+            return []
+        self.asked += 1
+        return [request(f"busy{self.asked}", "frame_640")]
+
+
+def test_policy_that_keeps_the_gpu_busy_finishes() -> None:
+    # The last of 200 frames is captured at 1.99 s, so the run ends at 2.0 s.
+    result = run_script([], policy=BusyPolicy(), max_events=10_000)
+    records = result.log.records()
+    assert max(r["time_ns"] for r in records if r["event"] == "job_start") < 2_000_000_000
+    assert records[-1]["reason"] == "run_ended"
+
+
+def test_ended_belt_is_refused_while_another_runs() -> None:
+    script = [
+        (1_999_999_999, request("just_in_time", "frame_640")),
+        (2_100_000_000, request("too_late", "frame_640")),
+        (2_100_000_000, request("other_belt", "frame_640", stream_id="b")),
+    ]
+    result = run_script(script[1:], belts=TWO_BELTS)
+    assert [e.request_id for e in result.evidence] == ["other_belt"]
+    # Frames arrive every 10 ms, so the first tick after 1.989 s is still inside the run.
+    inside = run_script([(1_989_000_000, script[0][1])], belts=TWO_BELTS)
+    assert [e.request_id for e in inside.evidence] == ["just_in_time"]
+
+
+def test_policy_sees_the_open_tracks() -> None:
+    policy = BusyPolicy()
+    run_script([], policy=policy, backend=MockBackend({"r1": [COPPER]}, SimConfig()))
+    seen = [tracks for tracks in policy.tracks_seen if tracks]
+    assert {t.track_id for tracks in seen for t in tracks} == {1}
+    assert policy.tracks_seen[-1] == ()  # committed tracks are no longer offered
+
+
+def random_tile_request(rng: random.Random, req_id: str) -> EvidenceRequest:
+    kind = rng.choice(list(DURATIONS))
+    x0, y0 = 160 * rng.randrange(21), rng.choice([*range(0, 1521, 160), 1520])
+    roi = {
+        "tile_1": (x0, y0, x0 + 640, y0 + 640),
+        "tile_row": (0, y0, 3840, y0 + 640),
+    }.get(kind)
+    return request(req_id, kind, roi=roi)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_pieces_and_jobs_give_each_track_one_commit(seed: int) -> None:
+    rng = random.Random(seed)
+    pieces = []
+    for i in range(20):
+        x1, width = rng.uniform(0, 3300), rng.uniform(30, 500)
+        enter_ns = rng.randrange(-1_200_000_000, 1_200_000_000)
+        name = rng.choice(["copper", "steel"])
+        pieces.append(MockPiece(f"p{i}", name, x1, x1 + width, rng.uniform(30, 900), enter_ns))
+    requests = [random_tile_request(rng, f"r{i}") for i in range(150)]
+    script = [(rng.randrange(2_000_000_000), r) for r in requests]
+    result = run_script(script, backend=MockBackend({"r1": pieces}, SimConfig()))
+    committed = [r["track_id"] for r in result.log.records() if r["event"] == "commit"]
+    assert committed
+    assert sorted(committed) == list(range(1, len(committed) + 1))
