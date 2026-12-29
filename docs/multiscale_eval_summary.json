@@ -1,0 +1,257 @@
+{
+  "frames": [
+    "a3_val_00002.jpg",
+    "a3_val_00033.jpg",
+    "a3_val_00064.jpg",
+    "a3_val_00095.jpg",
+    "a3_val_00126.jpg",
+    "a3_val_00157.jpg",
+    "a3_val_00188.jpg",
+    "a3_val_00219.jpg",
+    "a3_val_00250.jpg",
+    "a3_val_00281.jpg",
+    "a3_val_00312.jpg",
+    "a3_val_00343.jpg",
+    "a3_val_00374.jpg",
+    "a3_val_00405.jpg",
+    "a3_val_00436.jpg",
+    "a3_val_00467.jpg",
+    "a3_val_00498.jpg",
+    "a3_val_00529.jpg",
+    "a3_val_00560.jpg",
+    "a3_val_00591.jpg",
+    "a3_val_00622.jpg",
+    "a3_val_00653.jpg",
+    "a3_val_00684.jpg",
+    "a3_val_00715.jpg",
+    "a3_val_00746.jpg",
+    "a3_val_00778.jpg",
+    "a3_val_00809.jpg",
+    "a3_val_00840.jpg",
+    "a3_val_00871.jpg",
+    "a3_val_00902.jpg",
+    "a3_val_00933.jpg",
+    "a3_val_00964.jpg",
+    "a3_val_00995.jpg",
+    "a3_val_01028.jpg",
+    "a3_val_01059.jpg",
+    "a3_val_01090.jpg",
+    "a3_val_01121.jpg",
+    "a3_val_01152.jpg",
+    "a3_val_01183.jpg",
+    "a3_val_01214.jpg",
+    "a3_val_01245.jpg",
+    "a3_val_01276.jpg",
+    "a3_val_01307.jpg",
+    "a3_val_01338.jpg",
+    "a3_val_01369.jpg",
+    "a3_val_01400.jpg",
+    "a3_val_01431.jpg",
+    "a3_val_01462.jpg",
+    "a3_val_01493.jpg",
+    "a3_val_01525.jpg"
+  ],
+  "iou": 0.5,
+  "checkpoint_sha256": {
+    "baseline": "7ee06cfdc39179402e201129371a5fa67e0fa52c0d5627c2630d8f0f9d7850b2",
+    "multiscale": "b0849536dd2a7aca8be118a0163e312c6b856e7f8c1b175d2e602ff55ebd633b"
+  },
+  "issue_11_reference": {
+    "frame_640@0.25": {
+      "precision": 0.908,
+      "recall": 0.933,
+      "class_flips": 45
+    },
+    "frame_640@0.35": {
+      "precision": 0.935,
+      "recall": 0.924,
+      "class_flips": 40
+    },
+    "frame_640@0.50": {
+      "precision": 0.959,
+      "recall": 0.888,
+      "class_flips": 34
+    },
+    "tiles_all@0.35": {
+      "precision": 0.161,
+      "recall": 0.31,
+      "class_flips": 616
+    },
+    "tiles_all@0.50": {
+      "precision": 0.163,
+      "recall": 0.251,
+      "class_flips": 539
+    }
+  },
+  "reference_caveat": "Issue #11 reference uses its own matching and frame selection; direct comparability is not established.",
+  "matching": "confidence-ordered greedy box IoU, class-agnostic; wrong class counts FP and FN",
+  "caveat": "Validation frames were used for epoch monitoring; not independent held-out evaluation.",
+  "results": {
+    "baseline": {
+      "frame_640@0.25": {
+        "tp": 1333,
+        "fp": 156,
+        "fn": 84,
+        "class_flips": 34,
+        "steel_to_copper": 25,
+        "precision": 0.8952316991269308,
+        "recall": 0.9407198306280875
+      },
+      "frame_640@0.35": {
+        "tp": 1302,
+        "fp": 100,
+        "fn": 115,
+        "class_flips": 30,
+        "steel_to_copper": 21,
+        "precision": 0.9286733238231099,
+        "recall": 0.9188426252646437
+      },
+      "frame_640@0.5": {
+        "tp": 1247,
+        "fp": 56,
+        "fn": 170,
+        "class_flips": 27,
+        "steel_to_copper": 18,
+        "precision": 0.9570222563315426,
+        "recall": 0.8800282286520819
+      },
+      "tiles_class_aware@0.25": {
+        "tp": 448,
+        "fp": 2828,
+        "fn": 969,
+        "class_flips": 637,
+        "steel_to_copper": 634,
+        "precision": 0.13675213675213677,
+        "recall": 0.31616090331686664
+      },
+      "tiles_class_aware@0.35": {
+        "tp": 408,
+        "fp": 2315,
+        "fn": 1009,
+        "class_flips": 594,
+        "steel_to_copper": 593,
+        "precision": 0.1498347410943812,
+        "recall": 0.28793225123500354
+      },
+      "tiles_class_aware@0.5": {
+        "tp": 361,
+        "fp": 1806,
+        "fn": 1056,
+        "class_flips": 524,
+        "steel_to_copper": 523,
+        "precision": 0.16658975542224272,
+        "recall": 0.2547635850388144
+      },
+      "tiles_class_agnostic@0.25": {
+        "tp": 540,
+        "fp": 2195,
+        "fn": 877,
+        "class_flips": 550,
+        "steel_to_copper": 545,
+        "precision": 0.19744058500914077,
+        "recall": 0.38108680310515175
+      },
+      "tiles_class_agnostic@0.35": {
+        "tp": 493,
+        "fp": 1831,
+        "fn": 924,
+        "class_flips": 511,
+        "steel_to_copper": 508,
+        "precision": 0.2121342512908778,
+        "recall": 0.3479181369089626
+      },
+      "tiles_class_agnostic@0.5": {
+        "tp": 423,
+        "fp": 1490,
+        "fn": 994,
+        "class_flips": 463,
+        "steel_to_copper": 460,
+        "precision": 0.2211186617877679,
+        "recall": 0.2985179957657022
+      }
+    },
+    "multiscale": {
+      "frame_640@0.25": {
+        "tp": 1344,
+        "fp": 189,
+        "fn": 73,
+        "class_flips": 35,
+        "steel_to_copper": 23,
+        "precision": 0.8767123287671232,
+        "recall": 0.9484827099505999
+      },
+      "frame_640@0.35": {
+        "tp": 1318,
+        "fp": 116,
+        "fn": 99,
+        "class_flips": 33,
+        "steel_to_copper": 21,
+        "precision": 0.9191073919107392,
+        "recall": 0.9301340860973889
+      },
+      "frame_640@0.5": {
+        "tp": 1278,
+        "fp": 63,
+        "fn": 139,
+        "class_flips": 29,
+        "steel_to_copper": 18,
+        "precision": 0.9530201342281879,
+        "recall": 0.9019054340155258
+      },
+      "tiles_class_aware@0.25": {
+        "tp": 1363,
+        "fp": 192,
+        "fn": 54,
+        "class_flips": 21,
+        "steel_to_copper": 15,
+        "precision": 0.8765273311897106,
+        "recall": 0.9618913196894848
+      },
+      "tiles_class_aware@0.35": {
+        "tp": 1344,
+        "fp": 161,
+        "fn": 73,
+        "class_flips": 19,
+        "steel_to_copper": 13,
+        "precision": 0.8930232558139535,
+        "recall": 0.9484827099505999
+      },
+      "tiles_class_aware@0.5": {
+        "tp": 1303,
+        "fp": 142,
+        "fn": 114,
+        "class_flips": 19,
+        "steel_to_copper": 13,
+        "precision": 0.9017301038062284,
+        "recall": 0.9195483415666902
+      },
+      "tiles_class_agnostic@0.25": {
+        "tp": 1357,
+        "fp": 125,
+        "fn": 60,
+        "class_flips": 23,
+        "steel_to_copper": 15,
+        "precision": 0.9156545209176788,
+        "recall": 0.9576570218772054
+      },
+      "tiles_class_agnostic@0.35": {
+        "tp": 1339,
+        "fp": 115,
+        "fn": 78,
+        "class_flips": 21,
+        "steel_to_copper": 13,
+        "precision": 0.920907840440165,
+        "recall": 0.944954128440367
+      },
+      "tiles_class_agnostic@0.5": {
+        "tp": 1300,
+        "fp": 120,
+        "fn": 117,
+        "class_flips": 20,
+        "steel_to_copper": 13,
+        "precision": 0.9154929577464789,
+        "recall": 0.9174311926605505
+      }
+    }
+  }
+}

@@ -180,6 +180,7 @@ def overlap_smaller_area(a: TileDetection, b: TileDetection) -> float:
 
 def merge_tile_detections(
     detections: list[TileDetection], threshold: float = 0.8,
+    class_agnostic: bool = False,
 ) -> list[TileDetection]:
     if not 0 < threshold <= 1:
         raise ValueError("threshold must be in (0, 1].")
@@ -193,7 +194,9 @@ def merge_tile_detections(
     for i, a in enumerate(detections):
         for j in range(i + 1, len(detections)):
             b = detections[j]
-            if a.class_id == b.class_id and a.tile.crop_key != b.tile.crop_key and overlap_smaller_area(a, b) >= threshold:
+            compatible_class = class_agnostic or a.class_id == b.class_id
+            different_tiles = a.tile.crop_key != b.tile.crop_key
+            if compatible_class and different_tiles and overlap_smaller_area(a, b) >= threshold:
                 parents[root(j)] = root(i)
 
     groups: dict[int, list[TileDetection]] = {}
