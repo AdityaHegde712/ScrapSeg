@@ -11,12 +11,15 @@ SRC_DIR: Path = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from scrapseg.replay.latency import FixedLatency
+from scrapseg.contracts import VALID_JOB_KINDS
+from scrapseg.replay.latency import FixedLatency, TraceLatency
 from scrapseg.replay.tiles import parse_tile_name, resolve_tiles
 from scrapseg.runtime.tiler import grid_origins
 from scrapseg.sim.config import SimConfig
 
 Roi = tuple[int, int, int, int]
+TRACE: list[int] = [10_000_000 + i for i in range(1000)]
+W = 50_000_000
 
 
 def corners(kind: str, roi: Roi | None = None) -> list[tuple[int, int]]:
@@ -72,3 +75,53 @@ def test_fixed_latency_rejects_zero_and_unknown() -> None:
         FixedLatency({"tile_1": 0})
     with pytest.raises(KeyError):
         FixedLatency({"tile_1": 5}).duration_ns("tile_row", 0)
+
+
+def test_same_start_gives_same_duration() -> None:
+    a = TraceLatency({"tile_1": TRACE}, seed=1)
+    b = TraceLatency({"tile_1": TRACE}, seed=1)
+    b.duration_ns("tile_1", 999)  # earlier calls must not matter
+    assert a.duration_ns("tile_1", 5_000_000_000) == b.duration_ns("tile_1", 5_000_000_000)
+
+
+def test_windows_follow_the_recording_order() -> None:
+    model = TraceLatency({"tile_1": TRACE}, seed=1)
+    picks = [TRACE.index(model.duration_ns("tile_1", i * W)) for i in range(5)]
+    assert picks == [(picks[0] + i) % 1000 for i in range(5)]
+    assert model.duration_ns("tile_1", W - 1) == model.duration_ns("tile_1", 0)
+
+
+def test_all_kinds_share_one_position() -> None:
+    model = TraceLatency({"tile_1": TRACE, "tile_row": [3 * t for t in TRACE]}, seed=1)
+    assert all(
+        model.duration_ns("tile_row", i * W) == 3 * model.duration_ns("tile_1", i * W)
+        for i in range(20)
+    )
+
+
+def test_seed_changes_the_durations() -> None:
+    one, two = (TraceLatency({"tile_1": TRACE}, seed=s) for s in (1, 2))
+    assert one.duration_ns("tile_1", 0) != two.duration_ns("tile_1", 0)
+
+
+@pytest.mark.parametrize(
+    "bad", [{}, {"tile_1": []}, {"tile_1": [0]}, {"tile_1": [1, 2], "tile_row": [1]}]
+)
+def test_bad_samples_are_rejected(bad: dict[str, list[int]]) -> None:
+    with pytest.raises(ValueError):
+        TraceLatency(bad, seed=1)
+
+
+def test_window_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="window_ns"):
+        TraceLatency({"tile_1": TRACE}, seed=1, window_ns=0)
+
+
+def test_real_recording_loads() -> None:
+    model = TraceLatency.from_profile(
+        SRC_DIR.parent / "docs" / "headroom_raw_samples.json", seed=1
+    )
+    # Plausible for these jobs on the RTX 5060, which also catches a wrong unit.
+    assert all(1_000_000 < model.duration_ns(kind, 0) < 1_000_000_000 for kind in VALID_JOB_KINDS)
+    with pytest.raises(KeyError):
+        model.duration_ns("cpu_jpeg_decode", 0)
