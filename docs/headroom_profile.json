@@ -1,55 +1,57 @@
 {
+  "args": {
+    "frames": 1000,
+    "warmup": 20,
+    "tile_batch": 8,
+    "model": "runs/segment/yolo26n_seg_a3_baseline/weights/last.pt"
+  },
   "device": "NVIDIA GeForce RTX 5060 Laptop GPU",
   "torch_version": "2.12.1+cu130",
-  "model": "yolo26n-seg.pt",
   "frame_wh": [
     3840,
     2160
   ],
-  "measured_frames": 30,
-  "tiles_per_frame": 28,
-  "tile_batch_size": 8,
-  "peak_vram_mb": 222.5,
+  "measured_frames": 1000,
+  "tiles_per_frame": 40,
+  "row_tiles": 8,
+  "peak_vram_mb": 240.0,
+  "raw_samples": "docs\\headroom_raw_samples.json",
   "stages": {
     "cpu_jpeg_decode": {
-      "mean_ms": 36.019,
-      "p50_ms": 35.845,
-      "p95_ms": 40.22,
-      "p99_ms": 41.198
-    },
-    "cpu_resize_640": {
-      "mean_ms": 1.653,
-      "p50_ms": 1.666,
-      "p95_ms": 2.133,
-      "p99_ms": 2.347
-    },
-    "gpu_infer_640_fp16": {
-      "mean_ms": 13.763,
-      "p50_ms": 13.658,
-      "p95_ms": 15.528,
-      "p99_ms": 16.46
-    },
-    "end_to_end_640_frame": {
-      "mean_ms": 51.435,
-      "p50_ms": 51.199,
-      "p95_ms": 55.793,
-      "p99_ms": 58.981
+      "mean_ms": 29.759,
+      "p50_ms": 28.929,
+      "p95_ms": 36.34,
+      "p99_ms": 40.727
     },
     "cpu_tile_extract": {
-      "mean_ms": 0.027,
-      "p50_ms": 0.027,
-      "p95_ms": 0.033,
-      "p99_ms": 0.04
+      "mean_ms": 0.153,
+      "p50_ms": 0.145,
+      "p95_ms": 0.209,
+      "p99_ms": 0.253
     },
-    "gpu_infer_all_tiles_fp16": {
-      "mean_ms": 114.583,
-      "p50_ms": 114.15,
-      "p95_ms": 123.868,
-      "p99_ms": 128.613
+    "frame_640": {
+      "mean_ms": 15.721,
+      "p50_ms": 15.012,
+      "p95_ms": 20.003,
+      "p99_ms": 29.161
+    },
+    "tile_1": {
+      "mean_ms": 12.399,
+      "p50_ms": 11.67,
+      "p95_ms": 15.957,
+      "p99_ms": 21.174
+    },
+    "tile_row": {
+      "mean_ms": 37.035,
+      "p50_ms": 35.549,
+      "p95_ms": 48.207,
+      "p99_ms": 56.965
+    },
+    "tiles_all": {
+      "mean_ms": 188.335,
+      "p50_ms": 183.464,
+      "p95_ms": 236.222,
+      "p99_ms": 268.854
     }
-  },
-  "budgets": {
-    "20fps_budget_ms": 50.0,
-    "100fps_budget_ms": 10.0
   }
 }

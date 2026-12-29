@@ -101,8 +101,8 @@ Work runs in two decoupled tracks that sync only at merged PR contracts on `main
 
 ### Phase 1: Environment, Headroom Spike & Scoring Prototype (Days 1–5)
 - [x] `[Shared]` Verify `a3`/`a4` archives and visually confirm mask accuracy via [audit_and_render_steelds.py](file:///C:/Users/hifia/Projects/ScrapSeg/scripts/audit_and_render_steelds.py) and `scratch/a3_train_overlay.mp4`.
-- [ ] `[Shared]` Define core dataclass contracts in `src/scrapseg/contracts.py` and config loader using `pathlib.Path` (**Merge Gate #1** — unblocks both tracks).
-- [ ] `[Perception — Track A]` **Week-1 Full-Path Headroom Spike:** Time CPU decode (`3680×2160`) → resize → `YOLO26n-seg` (640 px AND native-res tiles) → postprocess on the RTX 5060 Laptop. Pick the honest scarcity regime (tiles/sec budget or 100 fps raw replay).
+- [x] `[Shared]` Define core dataclass contracts in `src/scrapseg/contracts.py` and config loader using `pathlib.Path` (**Merge Gate #1** — merged in PR #3; follow-up fields in PR #8).
+- [x] `[Perception — Track A]` **Week-1 Full-Path Headroom Spike:** Timed CPU decode (`3840×2160`) → GPU `YOLO26n-seg` (640 px AND 28 native-res tiles) on RTX 5060 Laptop ([docs/headroom_profile.json](file:///C:/Users/hifia/Projects/ScrapSeg/docs/headroom_profile.json), PR #4; duplicate tiler & resize double-count fixed in PR #8).
 - [ ] `[Systems — Track B]` Implement deterministic replay clock and mock inference backend (`src/scrapseg/replay/`, `src/scrapseg/mock.py`).
 - [ ] `[Systems — Track B]` Build minimal discrete-event crossing scorer and independent `CrossingTruth` ledger (`src/scrapseg/sim/`).
 - [ ] `[Systems — Track B]` Write and pass the 5 frozen sanity tests (RFC 003 §7.2 & §13.7):
@@ -121,14 +121,14 @@ Work runs in two decoupled tracks that sync only at merged PR contracts on `main
   - Clip all polygon coordinates to `[0.0, 1.0]` (handles the 69 out-of-bounds rows in `train`/`val`).
   - Emit a versioned manifest preserving sequence IDs (`a3_train1..5`, `a3_val`, `a3_test`) and discard counts.
 - [ ] `[Systems — Track B]` Build independent offline crossing ledger for `a3/val` and `a3/test` using motion-assisted mask linking + manual review (never score against the runtime tracker's own IDs).
-- [ ] `[Perception — Track A]` Run small overfit sanity check, then fine-tune pretrained `YOLO26n-seg` on `a3/train` on the RTX 5060 Laptop GPU; log VRAM, per-track confidence, and wall-clock latency.
-- [ ] `[Perception — Track A]` Freeze model checkpoint and thresholds before scheduling experiments (**Merge Gate #2**).
+- [x] `[Perception — Track A]` Run small overfit/smoke check (2 epochs, 32/32 imgs), then fine-tune pretrained `YOLO26n-seg` on `a3/train` (10 epochs, `MuSGD`, RTX 5060 Laptop GPU); logged VRAM (4.68 GB) and val metrics ([docs/yolo_baseline_summary.json](file:///C:/Users/hifia/Projects/ScrapSeg/docs/yolo_baseline_summary.json), PR #5; `last.pt` hash & per-class metrics added in PR #8).
+- [x] `[Perception — Track A]` Freeze model checkpoint (`last.pt` recommended to keep `val` un-peeked; SHA256 `7ee06cfdc39179402e201129371a5fa67e0fa52c0d5627c2630d8f0f9d7850b2`) (**Merge Gate #2** — pending PR #8 merge).
 - [ ] `[Shared]` Integrate real timed predictions into Architecture A: replay → bounded queue → inference worker → motion+IoU tracker → material policy → fixed EDF dispatch → watch-only event log.
 - **Exit Criteria:** End-to-end Architecture A replays one verified `a3/val` clip and assigns every crossing in the ledger a single outcome (hit, miss, abstain, or collateral).
 
 ### Phase 3: Architecture B — Real Scarcity, Evidence Policy & Admission (Weeks 3–5)
-- [ ] `[Perception — Track A]` Implement `ResourceSnapshot` profiling and `Compute Admission` gate (`src/scrapseg/runtime/admission.py`) using measured service-time quantiles from the Phase 1 spike.
-- [ ] `[Perception — Track A]` Add **native-resolution tile inference** worker mode (crop/tile `3680×2160` regions under a tiles/sec budget) for thin wire and small copper.
+- [x] `[Perception — Track A]` Implement `ResourceSnapshot` profiling and `Compute Admission` gate (`src/scrapseg/runtime/admission.py`) with per-`job_kind` histories, explicit outstanding-job queue, and JSONL logging (PR #6; 3 review bugs + delayed `reserve()` fixed in PR #8).
+- [x] `[Perception — Track A]` Add **native-resolution tile inference** worker mode (`src/scrapseg/runtime/tiler.py` updated on PR #8 with `160 px` snapped `21×11 = 231` grid, 8-tile `tile_row`, 40-tile `tiles_all`, and overlap-area merge; 1,000-sample `last.pt` raw latency trace recorded in [docs/headroom_profile.json](file:///C:/Users/hifia/Projects/ScrapSeg/docs/headroom_profile.json) and [docs/headroom_raw_samples.json](file:///C:/Users/hifia/Projects/ScrapSeg/docs/headroom_raw_samples.json); intentional compute scarcity and latency spike rationale documented in [docs/compute_scarcity_and_latency.md](file:///C:/Users/hifia/Projects/ScrapSeg/docs/compute_scarcity_and_latency.md)).
 - [ ] `[Systems — Track B]` Build **copy-paste dense scene generator** from `a3` masks to test crowding and occlusion under controlled arrival rates (plus qualitative `a4` replay).
 - [ ] `[Systems — Track B]` Implement 4 comparable refresh policies behind one interface (`src/scrapseg/policy/`):
   1. Every-frame (bounded FIFO, then latest-frame-wins).
@@ -142,7 +142,7 @@ Work runs in two decoupled tracks that sync only at merged PR contracts on `main
 - [ ] `[Shared]` Freeze configs, compute budgets, purity floor, and seeds. Audit `a3` train/val/test sequences for leakage (`a4` excluded from labeled test metrics).
 - [ ] `[Shared]` Run final paired held-out evaluation; report raw crossing counts, distinct-piece counts (`a3/val` + `a3/test` cross-fit = 32 copper pieces), and mass-weighted recovery note where supported.
 - [ ] `[Systems — Track B]` Report single first-failure attribution per missed target (discovery, association, classification/abstain, latency, actuator conflict, targeting error).
-- [ ] `[Perception — Track A]` Compare box-center vs. interior-mask targeting on identical predictions.
+- [x] `[Perception — Track A]` Compare box-center vs. interior-mask targeting (`src/scrapseg/runtime/targeting.py`, [docs/box_vs_mask_eval.json](file:///C:/Users/hifia/Projects/ScrapSeg/docs/box_vs_mask_eval.json), PR #7; `+3` padding & centroid tie-break fixed in PR #8). **Open:** repeat on predicted masks once cached.
 - [ ] `[Shared]` Build side-by-side paired replay demo (uncertainty trigger vs. scene-aware policy) and finalize benchmark report with explicit limitations.
 - **Exit Criteria:** Reproducible benchmark report and demo run from a single documented command; all results traceable to git commit, checkpoint hash, and config.
 

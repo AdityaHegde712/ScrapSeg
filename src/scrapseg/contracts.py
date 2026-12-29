@@ -11,6 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
+VALID_JOB_KINDS: tuple[str, ...] = ("frame_640", "tile_1", "tile_row", "tiles_all")
+
+
 @dataclass(frozen=True)
 class Frame:
     stream_id: str
@@ -24,6 +27,7 @@ class Frame:
 
 @dataclass(frozen=True)
 class InstanceObservation:
+    stream_id: str
     frame_id: int
     class_id: int
     class_name: str
@@ -37,6 +41,7 @@ class InstanceObservation:
 
 @dataclass
 class TrackState:
+    stream_id: str
     track_id: int
     last_seen_ns: int
     class_evidence: dict[str, float]
@@ -52,6 +57,7 @@ class TrackState:
 
 @dataclass(frozen=True)
 class SortTarget:
+    stream_id: str
     command_id: str
     track_id: int
     destination: str
@@ -83,20 +89,29 @@ class ResourceSnapshot:
     queue_capacity: int
     device_name: str = "unknown"
     reservations_ns: int = 0
+    service_quantiles_by_kind: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class EvidenceRequest:
+    stream_id: str
     request_id: str
     scope: str  # "frame" | "tile" | "track"
     track_ids: tuple[int, ...]
     kind: str  # "refresh_frame" | "recheck_tile" | "discovery"
+    job_kind: str  # "frame_640" | "tile_1" | "tile_row" | "tiles_all"
     reason: str
     expected_gain: float
     estimated_cost_ns: int
     latest_ready_ns: int
     fallback: str = "propagate"
     roi_xyxy_px: tuple[int, int, int, int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.job_kind not in VALID_JOB_KINDS:
+            raise ValueError(
+                f"Invalid job_kind '{self.job_kind}'. Expected one of {VALID_JOB_KINDS}."
+            )
 
 
 @dataclass(frozen=True)
@@ -107,12 +122,14 @@ class Admission:
     predicted_ready_ns: int
     decision_ns: int
     slack_ns: int
+    job_kind: str = "frame_640"
 
 
 @dataclass(frozen=True)
 class EvidenceResult:
     request_id: str
     source: str
+    # Frame capture timestamp (evidence age is measured from capture, not completion).
     observed_ns: int
     available_ns: int
     outcome: str  # "completed" | "dropped" | "rejected" | "timeout"
@@ -128,4 +145,7 @@ class CrossingTruth:
     class_name: str
     crossing_ns: int
     lane_extent_px: tuple[float, float]
+    piece_id: str = ""
+    enter_ns: int | None = None
+    exit_ns: int | None = None
     review_status: str = "verified"
