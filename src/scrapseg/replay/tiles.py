@@ -1,7 +1,7 @@
 """Which tiles a job covers.
 
 The layout itself comes from `scrapseg.runtime.tiler`, so there is only one.
-A tile is named after its corner because Aditya's `tile_id` repeats across rows.
+A tile is named after its corner because the tiler's `tile_id` repeats across rows.
 """
 
 from __future__ import annotations
