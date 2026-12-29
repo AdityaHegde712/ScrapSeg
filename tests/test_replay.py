@@ -11,8 +11,9 @@ SRC_DIR: Path = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from sim_scenarios import request, run_script
 from scrapseg.contracts import VALID_JOB_KINDS
-from scrapseg.replay.latency import FixedLatency, TraceLatency
+from scrapseg.replay.latency import FixedLatency, OrderedTraceLatency, TraceLatency
 from scrapseg.replay.tiles import parse_tile_name, resolve_tiles
 from scrapseg.runtime.tiler import grid_origins
 from scrapseg.sim.config import SimConfig
@@ -91,6 +92,47 @@ def test_windows_follow_the_recording_order() -> None:
     assert model.duration_ns("tile_1", W - 1) == model.duration_ns("tile_1", 0)
 
 
+def test_common_time_mode_repeats_within_a_window_and_skips_over_jumps() -> None:
+    model = TraceLatency({"tile_1": TRACE}, seed=1)
+    first = TRACE.index(model.duration_ns("tile_1", 0))
+    starts = [0, 10_000_000, 20_000_000, W, 5 * W]
+    picks = [TRACE.index(model.duration_ns("tile_1", start)) for start in starts]
+    assert [(pick - first) % 1000 for pick in picks] == [0, 0, 0, 1, 5]
+
+
+def test_ordered_mode_uses_every_sample_once_in_recording_order() -> None:
+    model = OrderedTraceLatency({"tile_1": TRACE}, seed=1)
+    # Starts that repeat, sit close together and jump: none of it may matter.
+    starts = [0, 0, 10_000_000, 20_000_000, W, 100 * W]
+    picks = [TRACE.index(model.duration_ns("tile_1", starts[i % 6])) for i in range(1001)]
+    assert picks == [(picks[0] + i) % 1000 for i in range(1001)]
+
+
+def test_ordered_mode_keeps_a_separate_place_for_each_kind() -> None:
+    model = OrderedTraceLatency({"tile_1": TRACE, "tile_row": [3 * t for t in TRACE]}, seed=1)
+    kinds = ["tile_1", "tile_1", "tile_row", "tile_1", "tile_row"]
+    durations = [model.duration_ns(kind, 0) for kind in kinds]
+    first = TRACE.index(durations[0])
+    expected = [(1, 0), (1, 1), (3, 0), (1, 2), (3, 1)]
+    assert durations == [scale * TRACE[(first + i) % 1000] for scale, i in expected]
+
+
+def test_ordered_mode_starts_where_the_seed_says() -> None:
+    first = [OrderedTraceLatency({"tile_1": TRACE}, seed=s).duration_ns("tile_1", 0) for s in (1, 1, 2)]
+    assert first[0] == first[1] != first[2]
+
+
+def test_a_run_uses_one_ordered_sample_per_job() -> None:
+    trace = [5_000_000, 9_000_000, 7_000_000, 6_000_000]
+    result = run_script(
+        [(i * 100_000_000, request(f"r{i}", "tile_1")) for i in range(4)],
+        latency=OrderedTraceLatency({"tile_1": trace}, seed=1),
+    )
+    used = [e.actual_cost_ns for e in result.evidence]
+    first = trace.index(used[0])
+    assert used == trace[first:] + trace[:first]
+
+
 def test_all_kinds_share_one_position() -> None:
     model = TraceLatency({"tile_1": TRACE, "tile_row": [3 * t for t in TRACE]}, seed=1)
     assert all(
@@ -107,9 +149,12 @@ def test_seed_changes_the_durations() -> None:
 @pytest.mark.parametrize(
     "bad", [{}, {"tile_1": []}, {"tile_1": [0]}, {"tile_1": [1, 2], "tile_row": [1]}]
 )
-def test_bad_samples_are_rejected(bad: dict[str, list[int]]) -> None:
+@pytest.mark.parametrize("mode", [TraceLatency, OrderedTraceLatency])
+def test_bad_samples_are_rejected(
+    mode: type[TraceLatency] | type[OrderedTraceLatency], bad: dict[str, list[int]]
+) -> None:
     with pytest.raises(ValueError):
-        TraceLatency(bad, seed=1)
+        mode(bad, seed=1)
 
 
 def test_window_must_be_positive() -> None:
@@ -117,8 +162,9 @@ def test_window_must_be_positive() -> None:
         TraceLatency({"tile_1": TRACE}, seed=1, window_ns=0)
 
 
-def test_real_recording_loads() -> None:
-    model = TraceLatency.from_profile(
+@pytest.mark.parametrize("mode", [TraceLatency, OrderedTraceLatency])
+def test_real_recording_loads(mode: type[TraceLatency] | type[OrderedTraceLatency]) -> None:
+    model = mode.from_profile(
         SRC_DIR.parent / "docs" / "headroom_raw_samples.json", seed=1
     )
     # Plausible for these jobs on the RTX 5060, which also catches a wrong unit.
