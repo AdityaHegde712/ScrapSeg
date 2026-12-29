@@ -253,3 +253,17 @@ def test_default_overlap_matches_layout() -> None:
     from scrapseg.config import RuntimeConfig
 
     assert RuntimeConfig().tile_overlap_px == 160
+
+
+def test_class_agnostic_tile_merge() -> None:
+    from scrapseg.runtime.tiler import TileDetection, TileSpec, merge_tile_detections
+
+    left = TileSpec('left', 0, 0, 640, 640, 640)
+    right = TileSpec('right', 480, 0, 640, 640, 640)
+    steel = TileDetection((300, 100, 640, 200), 0.7, 0, left)
+    copper = TileDetection((480, 100, 800, 200), 0.9, 1, right)
+    assert len(merge_tile_detections([steel, copper])) == 2
+    merged = merge_tile_detections([steel, copper], class_agnostic=True)
+    assert len(merged) == 1
+    assert merged[0].class_id == 1
+    assert merged[0].bbox == (300, 100, 800, 200)

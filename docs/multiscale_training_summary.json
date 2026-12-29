@@ -1,0 +1,33 @@
+{
+  "elapsed_s": 843.3846195000224,
+  "checkpoint_sha256": "b0849536dd2a7aca8be118a0163e312c6b856e7f8c1b175d2e602ff55ebd633b",
+  "hyperparameters": {
+    "epochs": 6,
+    "imgsz": 640,
+    "batch": 8,
+    "optimizer": "MuSGD",
+    "lr0": 0.001,
+    "cos_lr": true,
+    "amp": true,
+    "seed": 42,
+    "workers": 4
+  },
+  "peak_vram_mb": 2338.716796875,
+  "checkpoint": "runs/segment/yolo26n_seg_a3_multiscale/weights/last.pt",
+  "dataset": {
+    "train_full_frames": 600,
+    "train_crop_frames": 400,
+    "foreground_crops": 3856,
+    "background_crops": 18,
+    "val_monitor_frames": 50
+  },
+  "smoke": {
+    "epochs": 4,
+    "training_loss_first": 21.46253,
+    "training_loss_last": 18.89856,
+    "note": "Retry with reduced augmentation; first smoke total loss increased."
+  },
+  "caveat": "Validation frames used for epoch monitoring; this is not independent held-out evaluation.",
+  "initial_checkpoint": "runs/segment/yolo26n_seg_a3_baseline/weights/last.pt",
+  "initial_checkpoint_sha256": "7ee06cfdc39179402e201129371a5fa67e0fa52c0d5627c2630d8f0f9d7850b2"
+}
